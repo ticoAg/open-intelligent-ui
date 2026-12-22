@@ -1,4 +1,5 @@
 import { hasAllowedOrigin } from "@/lib/same-origin";
+import { reasoningDelta, reasoningText } from "./reasoning";
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import type { PromptOptions } from "@openuidev/react-lang";
 import OpenAI from "openai";
@@ -73,12 +74,15 @@ function toChatMessages(input: ResponseInputItem[]): ChatCompletionMessageParam[
 }
 
 /** A Chat Completions stream as the Responses events the browser adapter reads. */
-async function* asResponsesEvents(stream: AsyncIterable<ChatCompletionChunk>) {
+export async function* asResponsesEvents(stream: AsyncIterable<ChatCompletionChunk>) {
   const id = `msg_${Date.now()}`;
   yield { type: "response.output_item.added", item: { id, type: "message", role: "assistant", content: [], status: "in_progress" }, output_index: 0 };
   let text = "";
   for await (const chunk of stream) {
-    const delta = chunk.choices?.[0]?.delta?.content;
+    const part = chunk.choices?.[0]?.delta;
+    const reasoning = reasoningText(part);
+    if (reasoning) yield { type: reasoningDelta, item_id: id, delta: reasoning };
+    const delta = part?.content;
     if (!delta) continue;
     text += delta;
     yield { type: "response.output_text.delta", item_id: id, output_index: 0, content_index: 0, delta };

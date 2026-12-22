@@ -70,6 +70,8 @@ LLM_MODEL=openai/gpt-6.1-sol
 
 `/api/chat` then builds the full OpenUI 1.0 system prompt on the server, from the same library spec and prompt options (`generateSystemPrompt`), streams Chat Completions and relays the text as Responses events, so the browser is unchanged. The Ollama variables below are shortcuts for the same path. Output is rendered as written: Cloud's correction step is not there.
 
+When a provider streams reasoning text or a reasoning summary, the chat, chess and Clash pages show it as plain text in a collapsible panel. The panel closes when the answer starts. This text stays in memory for the current conversation view. It is excluded from saved messages and follow-up requests. Providers that send only an answer show no panel.
+
 ## Run with a local model (Ollama)
 
 The demo can also run on a local model through [Ollama](https://ollama.com), with no API key required.

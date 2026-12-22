@@ -2,7 +2,8 @@
 import "@/lib/devtools";
 import "@openuidev/react-ui/styles/index.css";
 
-import { AgentInterface, fetchLLM, openAIConversationMessageFormat, openAIResponsesAdapter } from "@openuidev/react-ui";
+import { AgentInterface } from "@openuidev/react-ui";
+import { chatInterface } from "@/lib/chat-interface";
 import type { ActionEvent } from "@openuidev/react-lang";
 import { Castle, Coins, Crown, Shield, Swords, Zap } from "lucide-react";
 import { runLibraryAction } from "@/lib/actions";
@@ -30,11 +31,7 @@ const starters = [
   { displayText: "Beat buildings", prompt: "Build a deck that beats X-Bow and Mortar", icon: <Castle size={16} /> },
 ];
 
-const llm = fetchLLM({
-  url: withBase("/api/clash"),
-  streamAdapter: openAIResponsesAdapter(),
-  messageFormat: openAIConversationMessageFormat,
-});
+const chat = chatInterface("/api/clash");
 
 const storage = typeof window === "undefined" ? undefined : localChatStorage("coach");
 
@@ -48,7 +45,7 @@ export default function Clash() {
     <ThemeProvider mode="light">
       <div className="chat-shell">
         <AgentInterface
-          llm={llm}
+          {...chat}
           storage={storage}
           componentLibrary={coachLibrary}
           onAction={onAction}

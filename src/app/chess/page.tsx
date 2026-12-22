@@ -2,7 +2,8 @@
 import "@/lib/devtools";
 import "@openuidev/react-ui/styles/index.css";
 
-import { AgentInterface, fetchLLM, openAIConversationMessageFormat, openAIResponsesAdapter } from "@openuidev/react-ui";
+import { AgentInterface } from "@openuidev/react-ui";
+import { chatInterface } from "@/lib/chat-interface";
 import type { ActionEvent } from "@openuidev/react-lang";
 import { BookOpen, Bot, Crown, Puzzle, Swords, Target } from "lucide-react";
 import { runLibraryAction } from "@/lib/actions";
@@ -30,11 +31,7 @@ const starters = [
   { displayText: "Replay a classic", prompt: "Walk me through the Opera Game, Morphy vs the Duke and Count, 1858", icon: <Crown size={16} /> },
 ];
 
-const llm = fetchLLM({
-  url: withBase("/api/chess"),
-  streamAdapter: openAIResponsesAdapter(),
-  messageFormat: openAIConversationMessageFormat,
-});
+const chat = chatInterface("/api/chess");
 
 const storage = typeof window === "undefined" ? undefined : localChatStorage("chess");
 
@@ -48,7 +45,7 @@ export default function ChessCoach() {
     <ThemeProvider mode="light">
       <div className="chat-shell">
         <AgentInterface
-          llm={llm}
+          {...chat}
           storage={storage}
           componentLibrary={chessLibrary}
           onAction={onAction}

@@ -105,6 +105,30 @@ strong {
   height: auto;
 }
 
+.chat-reasoning {
+  min-width: 0;
+  color: #606462;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.chat-reasoning summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 5px 0;
+  font-weight: 500;
+}
+
+.chat-reasoning > div {
+  margin: 4px 0 8px 5px;
+  border-left: 2px solid #d7dcd8;
+  padding: 0 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(32vh, 18rem);
+  overflow-y: auto;
+}
+
 /* Eight starters: two rows of four cards instead of one squeezed row. */
 .chat-shell .openui-agent-conversation-starter--card {
   display: grid;

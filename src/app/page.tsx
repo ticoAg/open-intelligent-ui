@@ -2,12 +2,8 @@
 import "@/lib/devtools";
 import "@openuidev/react-ui/styles/index.css";
 
-import {
-  AgentInterface,
-  fetchLLM,
-  openAIConversationMessageFormat,
-  openAIResponsesAdapter,
-} from "@openuidev/react-ui";
+import { AgentInterface } from "@openuidev/react-ui";
+import { chatInterface } from "@/lib/chat-interface";
 import type { ActionEvent } from "@openuidev/react-lang";
 import { ChartColumn, ChefHat, Dog, Drum, Hammer, MapPinned, Plane, UtensilsCrossed } from "lucide-react";
 import { runLibraryAction } from "@/lib/actions";
@@ -41,11 +37,7 @@ const starters = [
   { displayText: "Jam in a drum lab", prompt: "Make a drum lab I can play: a 16-step sequencer with tempo, swing and a few performance pads", icon: <Drum size={16} /> },
 ];
 
-const llm = fetchLLM({
-  url: withBase("/api/chat"),
-  streamAdapter: openAIResponsesAdapter(),
-  messageFormat: openAIConversationMessageFormat,
-});
+const chat = chatInterface("/api/chat");
 
 // Threads and messages persist in localStorage (created once, on the client).
 const storage = typeof window === "undefined" ? undefined : localChatStorage();
@@ -62,7 +54,7 @@ export default function Home() {
     <ThemeProvider mode="light">
       <div className="chat-shell">
         <AgentInterface
-          llm={llm}
+          {...chat}
           storage={storage}
           componentLibrary={library}
           onAction={onAction}
