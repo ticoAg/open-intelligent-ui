@@ -70,7 +70,7 @@ LLM_MODEL=openai/gpt-6.1-sol
 
 `/api/chat` then builds the full OpenUI 1.0 system prompt on the server, from the same library spec and prompt options (`generateSystemPrompt`), streams Chat Completions and relays the text as Responses events, so the browser is unchanged. The Ollama variables below are shortcuts for the same path. Output is rendered as written: Cloud's correction step is not there.
 
-When a provider streams reasoning text or a reasoning summary, the chat, chess and Clash pages show it as plain text in a collapsible panel. The panel closes when the answer starts. This text stays in memory for the current conversation view. It is excluded from saved messages and follow-up requests. Providers that send only an answer show no panel.
+When a provider streams reasoning text or a reasoning summary, the chat, chess and Clash pages show it as plain text in a collapsible panel. The panel closes when the answer starts. This text stays in memory for the current conversation view. It is excluded from saved messages and follow-up requests. Providers that send only an answer show no panel. On OpenUI Cloud the app asks for a reasoning summary, and asks again without one if the model refuses it.
 
 ## Run with a local model (Ollama)
 
@@ -107,6 +107,7 @@ What changes with a local model:
 
 - **Generation.** `/api/chat` calls OpenUI Gateway's Responses API with `generateSystemPrompt({ cloud: true })`, so Gateway validates and corrects the generated OpenUI Lang against this app's component library. No search tool is sent: `SearchImage` finds its own photo (see Photos below), so the model never announces a search that shows nothing. Requests ask for low reasoning effort (`LLM_REASONING_EFFORT`).
 - **Chat Completions.** OpenUI Gateway also supports the Chat Completions API, and OpenUI works with either. This example uses the Responses API because Gateway's hosted tools are available only there. An application already built on Chat Completions can keep that protocol and pair it with `openAIReadableStreamAdapter` or `openAIAdapter` in the browser.
+- **Streaming.** The chat shows an answer once its `root = ...` line arrives, and some models write that line last. Until then `src/lib/answer-preview.ts` adds a temporary root listing the finished components, so they appear as they stream; the model's own root replaces it. The temporary lines are left out of saved messages and follow-up requests.
 - **State.** Inputs bind to `$variables` (`Slider($price, 0, 100)`), and any statement that reads them updates as the user interacts. Buttons and `Pressable` run `@Set`, `@Reset`, `@ToAssistant`, `@OpenUrl` and `@CopyToClipboard` steps.
 - **Working tools.** The prompt options in `src/lib/prompt-options.ts` (rules and worked examples) teach the model to answer with a tool that works in the page: lists and inputs live in `$variables`, everything shown is computed from them with `@functions`, and buttons change them with `@Set`, instead of sending a form back to the assistant. `@Each` maps a list into rows, e.g. `@Each(@Range(0, $years + 1), "y", {year: y, balance: $p * @Pow(1 + $r / 100, y)})`.
 - **Photos.** `SearchImage` asks `/api/wiki` for the lead photo of the Wikipedia article titled like the query, then `/api/image-search` for Wikipedia and Wikimedia Commons results whose titles match it.
