@@ -31,7 +31,7 @@ const starters = [
   { displayText: "Beat buildings", prompt: "Build a deck that beats X-Bow and Mortar", icon: <Castle size={16} /> },
 ];
 
-const chat = chatInterface("/api/clash");
+const chat = chatInterface("/api/clash", coachLibrary);
 
 const storage = typeof window === "undefined" ? undefined : localChatStorage("coach");
 

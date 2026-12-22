@@ -2,6 +2,7 @@
 
 import { useThread, useThreadList, type ChatStorage, type Message, type Thread } from "@openuidev/react-ui";
 import { useEffect } from "react";
+import { withoutPreviews } from "./answer-preview";
 
 // Threads and their messages in the browser's localStorage, so a conversation
 // survives switching threads and reloading the page. Assistant messages keep
@@ -95,7 +96,9 @@ export function SaveMessages({ prefix = "oiu" }: { prefix?: string } = {}) {
   // Written at once: a debounce would lose the last change when the user
   // switches threads right after it.
   useEffect(() => {
-    if (threadId && !isRunning && messages.length > 0) write(messagesKeyFor(prefix)(threadId), messages);
+    if (!threadId || isRunning || messages.length === 0) return;
+    const saved = messages.map((m) => (m.role === "assistant" && m.content ? { ...m, content: withoutPreviews(m.content) } : m));
+    write(messagesKeyFor(prefix)(threadId), saved);
   }, [threadId, isRunning, messages, prefix]);
   return null;
 }

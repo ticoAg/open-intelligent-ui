@@ -31,7 +31,7 @@ const starters = [
   { displayText: "Replay a classic", prompt: "Walk me through the Opera Game, Morphy vs the Duke and Count, 1858", icon: <Crown size={16} /> },
 ];
 
-const chat = chatInterface("/api/chess");
+const chat = chatInterface("/api/chess", chessLibrary);
 
 const storage = typeof window === "undefined" ? undefined : localChatStorage("chess");
 

@@ -1,6 +1,6 @@
 import type { ChatCompletionChunk } from "openai/resources/chat/completions";
 import { describe, expect, it } from "vitest";
-import { asResponsesEvents } from "./chat-handler";
+import { asResponsesEvents, withReasoningSummary } from "./chat-handler";
 import { observeReasoning, reasoningDelta, reasoningText } from "./reasoning";
 
 describe("streamed reasoning", () => {
@@ -51,5 +51,29 @@ describe("streamed reasoning", () => {
     }).pipeThrough(observeReasoning((text) => seen.push(text)));
     expect(await new Response(stream).text()).toBe(source);
     expect(seen).toEqual(["路线", "摘要"]);
+  });
+
+  it("asks again without a summary only when the summary is what was refused", async () => {
+    type Events = { type: string; message?: string }[];
+    async function run(withSummary: Events | { status: number; message: string }) {
+      const asked: boolean[] = [];
+      const seen: string[] = [];
+      const events = await withReasoningSummary(async (summary) => {
+        asked.push(summary);
+        if (summary && !Array.isArray(withSummary)) throw withSummary;
+        return (async function* () {
+          yield* summary ? (withSummary as Events) : [{ type: "plain" }];
+        })();
+      });
+      for await (const event of events) seen.push(event.type);
+      return { asked, seen };
+    }
+    const refused = { type: "error", message: "Unsupported parameter: 'reasoning.summary'" };
+    expect(await run([{ type: "response.created" }, { type: "text" }])).toEqual({ asked: [true], seen: ["response.created", "text"] });
+    expect(await run({ status: 400, message: refused.message })).toEqual({ asked: [true, false], seen: ["plain"] });
+    expect(await run([{ type: "response.created" }, refused])).toEqual({ asked: [true, false], seen: ["response.created", "plain"] });
+    expect(await run([{ type: "text" }, refused])).toEqual({ asked: [true], seen: ["text", "error"] });
+    expect(await run([{ type: "error", message: "No credits" }])).toEqual({ asked: [true], seen: ["error"] });
+    await expect(run({ status: 401, message: "bad key" })).rejects.toMatchObject({ status: 401 });
   });
 });

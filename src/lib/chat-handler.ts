@@ -91,6 +91,38 @@ export async function* asResponsesEvents(stream: AsyncIterable<ChatCompletionChu
   yield { type: "response.completed" };
 }
 
+type CloudEvents = AsyncIterable<{ type: string; message?: string; response?: { error?: { message?: string } | null } }>;
+
+const refusesSummary = (message: unknown) => typeof message === "string" && /reasoning|summary/i.test(message);
+
+/**
+ * Asks for a reasoning summary, which the chat shows while the model thinks. Not every
+ * model or account may have one; a refusal, as an HTTP error or as the stream's first
+ * event after the lifecycle ones, is answered by asking again without it.
+ */
+export async function withReasoningSummary(ask: (summary: boolean) => Promise<CloudEvents>): Promise<CloudEvents> {
+  let events: CloudEvents;
+  try {
+    events = await ask(true);
+  } catch (err) {
+    const { status, message } = err as { status?: number; message?: string };
+    if (status !== 400 || !refusesSummary(message)) throw err;
+    return ask(false);
+  }
+  return (async function* () {
+    let started = false;
+    for await (const event of events) {
+      const failed = event.type === "error" || event.type === "response.failed";
+      if (failed && !started && refusesSummary(event.message ?? event.response?.error?.message)) {
+        yield* await ask(false);
+        return;
+      }
+      started ||= !failed && !/^response\.(created|queued|in_progress)$/.test(event.type);
+      yield event;
+    }
+  })();
+}
+
 /** A POST handler that answers with the given library spec and prompt options. */
 export function createChatHandler(librarySpec: LibrarySpec, promptOptions: PromptOptions) {
   const backend = direct
@@ -145,28 +177,30 @@ export function createChatHandler(librarySpec: LibrarySpec, promptOptions: Promp
 
     let events: AsyncIterable<unknown>;
     try {
-      client ??= backend.connect();
+      const api = (client ??= backend.connect());
       events =
         backend.kind === "cloud"
-          ? await client.responses.create(
-              {
-                model: backend.model,
-                instructions: backend.instructions,
-                input,
-                store: false,
-                // The longest answers (a game in HtmlView) are about 2,500 tokens; this only stops runaways.
-                max_output_tokens: MAX_OUTPUT_TOKENS,
-                ...(effort ? { reasoning: { effort } } : {}),
-                stream: true,
-              },
-              {
-                signal: req.signal, // propagate browser aborts
-                // store is false, so without this header each turn would be its own session.
-                ...(sessionId ? { headers: { "x-thesys-session-id": sessionId } } : {}),
-              },
+          ? await withReasoningSummary((summary) =>
+              api.responses.create(
+                {
+                  model: backend.model,
+                  instructions: backend.instructions,
+                  input,
+                  store: false,
+                  // The longest answers (a game in HtmlView) are about 2,500 tokens; this only stops runaways.
+                  max_output_tokens: MAX_OUTPUT_TOKENS,
+                  ...(effort || summary ? { reasoning: { ...(effort ? { effort } : {}), ...(summary ? { summary: "auto" as const } : {}) } } : {}),
+                  stream: true,
+                },
+                {
+                  signal: req.signal, // propagate browser aborts
+                  // store is false, so without this header each turn would be its own session.
+                  ...(sessionId ? { headers: { "x-thesys-session-id": sessionId } } : {}),
+                },
+              ),
             )
           : asResponsesEvents(
-              await client.chat.completions.create(
+              await api.chat.completions.create(
                 {
                   model: backend.model,
                   messages: [{ role: "system", content: backend.instructions }, ...toChatMessages(input)],
@@ -213,7 +247,12 @@ export function createChatHandler(librarySpec: LibrarySpec, promptOptions: Promp
     });
 
     return new Response(body, {
-      headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" },
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no", // nginx would otherwise collect events and pass them on in lumps
+      },
     });
   }
 }

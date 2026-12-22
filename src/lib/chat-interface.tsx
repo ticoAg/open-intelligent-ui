@@ -5,6 +5,7 @@ import {
   useThread, type ChatLLM, type UserMessage,
 } from "@openuidev/react-ui";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
 import { withBase } from "./base-path";
 import { observeReasoning } from "./reasoning";
 
@@ -12,6 +13,7 @@ import { observeReasoning } from "./reasoning";
 // text outside the serialized message and release it when the turn goes away.
 function createNotes() {
   let text = "";
+  let frame = 0;
   const listeners = new Set<() => void>();
   return {
     subscribe(listener: () => void) {
@@ -21,7 +23,11 @@ function createNotes() {
     read: () => text,
     append(delta: string) {
       text += delta;
-      for (const notify of listeners) notify();
+      // Tokens can arrive far faster than the screen refreshes; render once per frame.
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        for (const notify of listeners) notify();
+      });
     },
   };
 }
@@ -67,16 +73,19 @@ function QuestionWithReasoning({ message }: { message: UserMessage }) {
   );
 }
 
-export function chatInterface(path: string) {
+export function chatInterface(path: string, library: PreviewLibrary) {
   const base = fetchLLM({
     url: withBase(path),
-    streamAdapter: openAIResponsesAdapter(),
+    streamAdapter: withPreviews(openAIResponsesAdapter(), library),
     messageFormat: openAIConversationMessageFormat,
   });
   const llm: ChatLLM = {
     streamProtocol: base.streamProtocol,
     async send(params) {
-      const response = await base.send(params);
+      const messages = params.messages.map((message) =>
+        message.role === "assistant" && message.content ? { ...message, content: withoutPreviews(message.content) } : message,
+      );
+      const response = await base.send({ ...params, messages });
       const question = params.messages.at(-1);
       if (!response.ok || !response.body || question?.role !== "user") return response;
       const stream = response.body.pipeThrough(observeReasoning(notesFor(question).append));

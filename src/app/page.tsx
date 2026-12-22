@@ -37,7 +37,7 @@ const starters = [
   { displayText: "Jam in a drum lab", prompt: "Make a drum lab I can play: a 16-step sequencer with tempo, swing and a few performance pads", icon: <Drum size={16} /> },
 ];
 
-const chat = chatInterface("/api/chat");
+const chat = chatInterface("/api/chat", library);
 
 // Threads and messages persist in localStorage (created once, on the client).
 const storage = typeof window === "undefined" ? undefined : localChatStorage();
