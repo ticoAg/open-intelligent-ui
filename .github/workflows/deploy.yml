@@ -1,0 +1,33 @@
+name: Deploy Open Intelligent UI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-intelligent-ui-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'ticoAg/open-intelligent-ui' && github.ref == 'refs/heads/main'
+    runs-on: open-intelligent-ui-prod
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      OAI_STANDALONE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Fetch optional card images
+        run: timeout 120 npm run cards:art || printf '%s\n' '::warning::Using card monograms'
+      - run: npm run build
+      - name: Activate and check release
+        run: bash scripts/deploy.sh

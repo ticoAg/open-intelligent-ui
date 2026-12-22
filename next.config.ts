@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { BASE_PATH } from "./src/lib/base-path";
 
 const nextConfig: NextConfig = {
+  output: process.env.OAI_STANDALONE === "1" ? "standalone" : undefined,
   basePath: BASE_PATH || undefined,
   allowedDevOrigins: ["127.0.0.1"],
   devIndicators: false,

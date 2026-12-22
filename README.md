@@ -160,6 +160,14 @@ npm run build
 
 Then open `/gallery` (`npm run dev`), switch between light and dark, and try it at phone width.
 
+## Self-hosted deployment
+
+In `ticoAg/open-intelligent-ui`, pushes to `main` and manual runs on `main` use the repository runner labeled `open-intelligent-ui-prod`. The workflow installs locked dependencies, runs the tests, fetches optional card images and builds with `OAI_STANDALONE=1`. Keep this runner restricted to trusted workflows. Review changes to workflows and build scripts before approving external contributions.
+
+The Linux host supplies Node 24, npm, Git, rsync, curl and systemd. The runner writes alternating releases under `/srv/open-intelligent-ui` and can restart only `open-intelligent-ui.service`. The service runs `node server.js` in `current` as a separate user on `127.0.0.1:3217`. A failed health check restores the previous release when available. Check the deployed commit in `current/REVISION`.
+
+Configure the model using the variables above in the root-only file `/etc/open-intelligent-ui/app.env`, then restart the service. Keep credentials out of the repository and build environment. The chat endpoints have no user authentication, so restrict access before enabling a metered model.
+
 ## Benchmark
 
 `scripts/bench/run.mjs` sends the 16 example prompts (with `system-prompt.txt`) and 8 dashboard prompts (with `dashboard-system-prompt.txt`) to a model on any OpenAI-compatible endpoint, saves each answer, checks it with the 1.0 parser, flags `@names` and components the library does not have, and screenshots each answer in light and dark at 390 and 1280 px through `/preview`. The key is read from an environment variable at run time.
