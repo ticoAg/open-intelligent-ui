@@ -52,18 +52,28 @@ describe("agent", () => {
   it("gives the model failures, unknown tools and bad arguments as results", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const broken: AgentTool = { ...echo, name: "broken", run: async () => { throw new Error("no quota"); } };
-    const { asked } = await run([[call(0, "broken", "{}"), call(1, "nope", "{}"), call(2, "echo", "{oops")], [{ content: "x" }]], [echo, broken]);
+    const { asked, events } = await run([[call(0, "broken", "{}"), call(1, "nope", "{}"), call(2, "echo", "{oops")], [{ content: "x" }]], [echo, broken]);
     const results = asked[0]!.messages.slice(2).map((m) => m.content as string);
     expect(results[0]).toBe("Error: no quota");
     expect(results[1]).toMatch(/no tool named nope/);
     expect(results[2]).toMatch(/^Error: /);
+    expect(events.filter((e) => e.item?.error)).toHaveLength(3);
   });
 
-  it("makes the model answer after five rounds, and stops if it does not", async () => {
-    const loop = [call(0, "echo", '{"text":"a"}')];
-    const { asked } = await run([...Array(5).fill(loop), [{ content: "x" }]], [echo]);
-    expect(asked.map((a) => a.mayUseTools)).toEqual([true, true, true, true, false]);
-    await expect(run([loop], [echo])).rejects.toThrow(/kept calling tools/);
+  const loop = [call(0, "echo", '{"text":"a"}')];
+
+  it("tells the model to answer after three rounds", async () => {
+    const { asked } = await run([loop, loop, loop, [{ content: "x" }]], [echo]);
+    expect(asked.map((a) => a.mayUseTools)).toEqual([true, true, false]);
+    expect(asked.map((a) => a.messages.at(-1)!.role)).toEqual(["tool", "tool", "user"]);
+  });
+
+  it("asks once more when the reply is empty, then reports it", async () => {
+    const { asked, events } = await run([loop, [{ reasoning_content: "I should search" }], [{ content: "x" }]], [echo]);
+    expect(asked.map((a) => a.mayUseTools)).toEqual([true, false]);
+    expect(events.at(-1)!.type).toBe("response.completed");
+    await expect(run([loop, [{ content: " " }]], [echo])).rejects.toThrow(/empty answer/);
+    await expect(run([loop], [echo])).rejects.toThrow(/empty answer/); // calls although it may not
   });
 
   it("stops when the user stops the answer", async () => {
