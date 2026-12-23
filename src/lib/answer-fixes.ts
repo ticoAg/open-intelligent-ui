@@ -1,18 +1,19 @@
-// @Max, @Min, @Sum and @Avg take one list. Models also write @Max($n, 1), as
-// in most languages; OpenUI then drops all but the first argument and returns
-// 0 without an error, so a page shows $0.00. More than one argument is always
-// this mistake, so pass them all as one list. @Flatten keeps @Max(list, 1)
-// right too: a list next to a number would otherwise count as 0.
-const LIST_CALL = /@(?:Max|Min|Sum|Avg)\s*$/;
+// @Max and @Min take one list. Models also write @Max($n, 1), as in most
+// languages; OpenUI then drops all but the first argument and returns 0
+// without an error, so a page shows $0.00. Pass all the arguments as one list.
+// @Flatten keeps @Max(list, 1) right too: a list next to a number would
+// otherwise count as 0. @Sum and @Avg are left alone: in @Avg(list, 1) the
+// second argument may be meant as decimals, and OpenUI already ignores it.
+const LIST_CALL = /@(?:Max|Min)\s*$/;
 const LONGEST_NAME = 16;
 
 type Bracket = { list: boolean; at: number; fixed: boolean };
 
 /**
- * Corrects list calls in an answer as it streams. Text is held back only while
+ * Corrects @Max and @Min calls in an answer as it streams. Text is held back only while
  * the first argument of such a call is open; everything else passes unchanged.
  */
-export function createListCallFixer() {
+export function createMinMaxFixer() {
   const open: Bracket[] = [];
   let recent = ""; // the last few characters of code, to recognise a call's name
   let quote = "";

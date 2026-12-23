@@ -1,5 +1,5 @@
 import { hasAllowedOrigin } from "@/lib/same-origin";
-import { createListCallFixer } from "./answer-fixes";
+import { createMinMaxFixer } from "./answer-fixes";
 import { reasoningDelta, reasoningText } from "./reasoning";
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import type { PromptOptions } from "@openuidev/react-lang";
@@ -80,7 +80,7 @@ export async function* asResponsesEvents(stream: AsyncIterable<ChatCompletionChu
   const id = `msg_${Date.now()}`;
   yield { type: "response.output_item.added", item: { id, type: "message", role: "assistant", content: [], status: "in_progress" }, output_index: 0 };
   let text = "";
-  const fixer = createListCallFixer();
+  const fixer = createMinMaxFixer();
   function* answer(delta: string) {
     if (!delta) return;
     text += delta;
