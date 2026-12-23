@@ -4,52 +4,41 @@ import { defineComponent } from "@openuidev/react-lang";
 import { ImageIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { z } from "zod/v4";
-import { withBase } from "../base-path";
+import { useMedia, type MediaSource } from "../media";
 import { cx, radius, radiusSchema, webUrl } from "./style";
 
 // The published library's photo class: a Row sets a photo with it beside text (a media row).
 const PHOTO_MARKER = "openui-intelligent-photo";
 
 // Image search
-const searches = new Map<string, Promise<string[]>>();
+const searches = new WeakMap<MediaSource, Map<string, Promise<string[]>>>();
 
-async function getJson(url: string): Promise<Record<string, unknown>> {
-  const response = await fetch(url);
-  return response.ok ? ((await response.json()) as Record<string, unknown>) : {};
-}
-
-const urls = (value: unknown) => (Array.isArray(value) ? value.flatMap((u) => (webUrl(u) ? [u as string] : [])) : []);
-
-/**
- * Photo URLs for a query: the Wikipedia article with that exact title first
- * (/api/wiki: right for a named place, dish or product), then a Wikipedia and
- * Commons search (/api/image-search). Failures are retried next time.
- */
-function searchImages(query: string): Promise<string[]> {
-  let request = searches.get(query);
+/** Photo URLs for a query. Searches that failed or found nothing are retried next time. */
+function searchImages(media: MediaSource, query: string): Promise<string[]> {
+  const cache = searches.get(media) ?? new Map<string, Promise<string[]>>();
+  searches.set(media, cache);
+  let request = cache.get(query);
   if (!request) {
-    request = Promise.all([
-      getJson(withBase(`/api/wiki?title=${encodeURIComponent(query)}`)).catch((): Record<string, unknown> => ({})),
-      getJson(withBase(`/api/image-search?q=${encodeURIComponent(query)}`)).catch((): Record<string, unknown> => ({})),
-    ]).then(([wiki, found]) => {
-      const all = [...urls(wiki.photos), ...urls(found.images)];
-      if (!all.length) searches.delete(query);
-      return [...new Set(all)];
+    request = media.photos(query).catch((): string[] => []).then((found) => {
+      const urls = [...new Set(found.filter((url) => webUrl(url)))];
+      if (!urls.length) cache.delete(query);
+      return urls;
     });
-    if (searches.size > 200) searches.delete(searches.keys().next().value!);
-    searches.set(query, request);
+    if (cache.size > 200) cache.delete(cache.keys().next().value!);
+    cache.set(query, request);
   }
   return request;
 }
 
 /** Search results for `query`, or undefined while waiting. The query settles first: it may still be streaming. */
 function useImageSearch(query: string | null): string[] | undefined {
+  const media = useMedia();
   const [result, setResult] = useState<{ query: string; images: string[] } | null>(null);
   useEffect(() => {
-    if (!query) return;
+    if (!query || !media) return;
     let active = true;
     const timer = setTimeout(() => {
-      searchImages(query).then((images) => {
+      searchImages(media, query).then((images) => {
         if (active) setResult({ query, images });
       });
     }, 500);
@@ -57,7 +46,8 @@ function useImageSearch(query: string | null): string[] | undefined {
       active = false;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [media, query]);
+  if (!media) return [];
   return query && result?.query === query ? result.images : undefined;
 }
 

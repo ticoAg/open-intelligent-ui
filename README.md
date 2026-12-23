@@ -116,21 +116,51 @@ What changes with a local model:
 ## How it works
 
 - **Generation.** `/api/chat` calls OpenUI Gateway's Responses API with `generateSystemPrompt({ cloud: true })`, so Gateway validates and corrects the generated OpenUI Lang against this app's component library. No search tool is sent: `SearchImage` finds its own photo (see Photos below), so the model never announces a search that shows nothing. Requests ask for low reasoning effort (`LLM_REASONING_EFFORT`).
-- **Chat Completions.** OpenUI Gateway also supports the Chat Completions API, and OpenUI works with either. This example uses the Responses API because Gateway's hosted tools are available only there. An application already built on Chat Completions can keep that protocol and pair it with `openAIReadableStreamAdapter` or `openAIAdapter` in the browser.
+- **Chat Completions.** OpenUI Gateway also supports the Chat Completions API, and OpenUI works with either. This example uses the Responses API because Gateway's hosted tools are available only there. The browser side of a protocol is one `ChatFormat`; see [Connect your own backend](#connect-your-own-backend).
 - **Streaming.** The chat shows an answer once its `root = ...` line arrives, and some models write that line last. Until then `src/lib/answer-preview.ts` adds a temporary root listing the finished components, so they appear as they stream; the model's own root replaces it. The temporary lines are left out of saved messages and follow-up requests.
 - **State.** Inputs bind to `$variables` (`Slider($price, 0, 100)`), and any statement that reads them updates as the user interacts. Buttons and `Pressable` run `@Set`, `@Reset`, `@ToAssistant`, `@OpenUrl` and `@CopyToClipboard` steps.
 - **Working tools.** The prompt options in `src/lib/prompt-options.ts` (rules and worked examples) teach the model to answer with a tool that works in the page: lists and inputs live in `$variables`, everything shown is computed from them with `@functions`, and buttons change them with `@Set`, instead of sending a form back to the assistant. `@Each` maps a list into rows, e.g. `@Each(@Range(0, $years + 1), "y", {year: y, balance: $p * @Pow(1 + $r / 100, y)})`.
-- **Photos.** `SearchImage` asks `/api/wiki` for the lead photo of the Wikipedia article titled like the query, then `/api/image-search` for Wikipedia and Wikimedia Commons results whose titles match it.
+- **Photos.** `SearchImage` asks the app's media source (`src/lib/media.ts`), here `/api/wiki` for the lead photo of the Wikipedia article titled like the query, then `/api/image-search` for Wikipedia and Wikimedia Commons results whose titles match it.
 - **Threads.** Threads and messages, including what the user typed or ticked in an answer, are kept in the browser's localStorage (`src/lib/chat-storage.tsx`), so they survive switching threads and reloading.
 - **Map data.** Street geometry comes from `/api/street-route`, which validates input and caches results from the public OSRM demo server's driving profile: a road overview, not walking or transit directions. When it's unavailable, a labelled direct connection is drawn instead.
 - **Theme.** Answers are themed by the component library's `ThemeProvider`, which each page sets to its light or dark mode. The app's own components (SearchImage, the map, the coach and chess pieces) use the tokens in `src/lib/components/theme.css`, with a dark set under `data-theme="dark"`. The chat shell is styled in `src/app/globals.css`.
+
+## Connect your own backend
+
+The browser code does not depend on the API routes in this repository. An app names its backend, and nothing else changes with it:
+
+```tsx
+export const support = defineApp({
+  id: "support",
+  name: "Support",
+  welcome: "How can we help?",
+  library,
+  backend: httpBackend({ url: "https://api.example.com/chat", format: openAIResponses }),
+  starters: [{ displayText: "Where is my order?", prompt: "Where is my order?" }],
+});
+```
+
+The URL receives `POST { threadId, runId, messages }`, where `messages` is a Responses API `input` list, and answers with the Responses stream as SSE (`data: {...}` lines). Keep the model key and the system prompt there; `npm run generate` and `npm run prompt` write the library spec and prompt a server needs. `httpBackend` also takes `headers`, `storage` (threads stay in the browser without it) and `media` (photos and street routes; pass `siteMedia` for this site's).
+
+A `ChatFormat` in `src/lib/chat-format.ts` is one protocol: how the conversation is sent, and how the stream becomes [AG-UI](https://docs.ag-ui.com) events. Streaming previews, the reasoning trace, saved threads and components work on those events, so a new format is one object passed as `format`.
+
+### Roadmap
+
+- [x] OpenAI Responses, and services compatible with it
+- [ ] Anthropic Messages
+- [ ] Claude Managed Agents: its own session events, so a format of its own; send only the new message, resume after a disconnect, confirm tool calls
+- [ ] AG-UI, LangGraph and Vercel AI: OpenUI ships adapters for them, not yet tried here
+- [ ] Workflow services with their own events, such as Dify
 
 ## Project structure
 
 | File | Purpose |
 | --- | --- |
 | `src/app/layout.tsx` | Root layout: page metadata, the Inter font and `globals.css`. |
-| `src/app/page.tsx` | The chat page. Renders `AgentInterface` with the component library, theme, welcome screen and starter prompts, and connects it to `/api/chat`. |
+| `src/app/page.tsx` | The chat page; `/chess` and `/clash` are the same with another app. |
+| `src/apps/` | One file per app: its component library, backend, welcome screen and starter prompts. |
+| `src/lib/chat-app.tsx` | `defineApp`, and the `Chat` that renders any app through `AgentInterface`. |
+| `src/lib/chat-backend.ts`, `chat-format.ts`, `media.ts` | What an app needs from a server; see [Connect your own backend](#connect-your-own-backend). |
 | `src/app/globals.css` | Global CSS reset. |
 | `src/app/api/chat/route.ts` | Chat endpoint. Validates the request, forwards the conversation to OpenUI Cloud (or, with `LLM_BASE_URL` or the Ollama variables, to any OpenAI-compatible API with the prompt built here), and streams the response back. |
 | `src/app/api/street-route/route.ts` | Street geometry between stops from OSRM, cached on the server. |
