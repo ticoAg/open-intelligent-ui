@@ -1,0 +1,100 @@
+import { signedFetch } from "./signed-fetch";
+
+// The chat's side of public/loader.js. The loader opens the page with ?embed;
+// opened on its own (H5, a link), the page has no host and nothing here runs.
+
+const VERSION = 1;
+const ANSWER_IN = 10_000;
+
+type HostState = { theme: "light" | "dark"; closable: boolean };
+type FromHost =
+  | { type: "say"; text: string }
+  | { type: "closable"; value: boolean }
+  | { type: "token"; id: number; token?: string | null; failed?: boolean };
+export type HostAction = { name: string; params: unknown };
+
+const embedded = typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).has("embed");
+
+/**
+ * Sites that may hold the chat. A host can speak for the user and pays with this
+ * deployment's model credit, so only the chat's own origin may unless listed.
+ */
+export function mayEmbed(origin: string, own: string, list = process.env.NEXT_PUBLIC_EMBED_ORIGINS ?? "") {
+  const listed = list.split(",").map((entry) => entry.trim().replace(/\/+$/, ""));
+  return origin === own || listed.includes("*") || (origin !== "null" && listed.includes(origin));
+}
+
+let state: HostState = { theme: "light", closable: false };
+const initial = state;
+const listeners = new Set<() => void>();
+function setState(next: Partial<HostState>) {
+  state = { ...state, ...next };
+  for (const notify of listeners) notify();
+}
+export const hostState = {
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+  read: () => state,
+  readOnServer: () => initial,
+};
+
+let port: MessagePort | undefined;
+let connected = () => {};
+const connection = new Promise<void>((resolve) => { connected = resolve; });
+const asked = new Map<number, { resolve(token: string | null): void; reject(error: Error): void }>();
+let lastId = 0;
+
+/** Tells the host the chat is up, and passes on what the host says for the user. */
+export function connectHost(say: (text: string) => void): (() => void) | undefined {
+  if (!embedded) return;
+  function onPort({ data }: MessageEvent<FromHost>) {
+    if (data.type === "say") say(data.text);
+    if (data.type === "closable") setState({ closable: data.value });
+    if (data.type === "token") {
+      if (data.failed) asked.get(data.id)?.reject(new Error("Could not sign in."));
+      else asked.get(data.id)?.resolve(data.token ?? null);
+      asked.delete(data.id);
+    }
+  }
+  function onWindow({ source, origin, data, ports }: MessageEvent) {
+    if (source !== window.parent || data?.type !== "oiu:init" || data.version !== VERSION || !ports[0]) return;
+    if (!mayEmbed(origin, window.location.origin)) {
+      window.parent.postMessage({ type: "oiu:refused" }, origin === "null" ? "*" : origin);
+      return;
+    }
+    port = ports[0];
+    port.onmessage = onPort;
+    port.postMessage({ type: "hello" });
+    setState({ theme: data.theme === "dark" ? "dark" : "light", closable: data.closable === true });
+    connected();
+  }
+  window.addEventListener("message", onWindow);
+  window.parent.postMessage({ type: "oiu:ready", version: VERSION }, "*");
+  return () => window.removeEventListener("message", onWindow);
+}
+
+export const closeInHost = () => port?.postMessage({ type: "close" });
+export const actInHost = (action: HostAction) => port?.postMessage({ type: "action", action });
+
+async function askHost(): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Could not sign in.")), ANSWER_IN);
+  });
+  const id = ++lastId;
+  const answer = connection.then(() => new Promise<string | null>((resolve, reject) => {
+    asked.set(id, { resolve, reject });
+    port?.postMessage({ type: "token", id });
+  }));
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+    asked.delete(id);
+  }
+}
+
+/** fetch, carrying the host page's token when the chat is embedded. */
+export const hostFetch: typeof fetch = embedded ? signedFetch(askHost) : (...args) => fetch(...args);

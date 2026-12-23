@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A page with the chat</title>
+<style>
+  body { max-width: 720px; margin: 0 auto; padding: 48px 20px 120px; font: 16px/1.6 system-ui, sans-serif; }
+  #chess { height: 640px; margin: 24px 0; border: 1px solid #ddd; border-radius: 12px; overflow: hidden; }
+</style>
+
+<h1>Ruy Lopez</h1>
+<p>White attacks the knight that defends the e5 pawn on the third move. <button id="ask">Ask why</button></p>
+<div id="chess"></div>
+
+<!-- The chat's own address, e.g. http://localhost:3000 from `npm run dev`. -->
+<script src="http://localhost:3000/loader.js" data-app=""></script>
+<script>
+  const chess = OIU.mount({ app: "chess", target: "#chess" });
+  document.getElementById("ask").onclick = () => chess.say("Why does White play 3.Bb5 in the Ruy Lopez?");
+</script>
+</html>

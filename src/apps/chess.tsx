@@ -1,5 +1,5 @@
 import { BookOpen, Bot, Crown, Puzzle, Swords, Target } from "lucide-react";
-import { withBase } from "@/lib/base-path";
+import { apiUrl } from "@/lib/base-path";
 import { defineApp } from "@/lib/chat-app";
 import { httpBackend } from "@/lib/chat-backend";
 import { openAIResponses } from "@/lib/chat-format";
@@ -11,7 +11,7 @@ export const chess = defineApp({
   name: "Chess Coach",
   welcome: "What shall we work on today?",
   library: chessLibrary,
-  backend: httpBackend({ url: withBase("/api/chess"), format: openAIResponses, media: siteMedia }),
+  backend: httpBackend({ url: apiUrl("/api/chess"), format: openAIResponses, media: siteMedia }),
   starters: [
     { displayText: "Learn the Italian", prompt: "Teach me the Italian Game as White, move by move", icon: <BookOpen size={16} /> },
     { displayText: "Play the engine", prompt: "Let me play a game as Black against the computer", icon: <Bot size={16} /> },

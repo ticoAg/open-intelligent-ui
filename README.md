@@ -152,12 +152,52 @@ A `ChatFormat` in `src/lib/chat-format.ts` is one protocol: how the conversation
 - [ ] AG-UI, LangGraph and Vercel AI: OpenUI ships adapters for them, not yet tried here
 - [ ] Workflow services with their own events, such as Dify
 
+## Embed the chat
+
+One line puts a chat button in the corner of any web page. `chess` is the app's path on the chat's site; an empty `data-app` opens the main chat.
+
+```html
+<script async src="https://chat.example.com/loader.js" data-app="chess"></script>
+```
+
+To fill an element instead, or to talk to the chat, mount it yourself:
+
+```html
+<div id="chat" style="height: 640px"></div>
+<script src="https://chat.example.com/loader.js"></script>
+<script>
+  const chat = OIU.mount({
+    app: "chess",
+    target: "#chat",         // leave out for the button
+    theme: "light",          // or "dark"
+    getToken: () => fetch("/chat-token").then((r) => r.text()),
+    onEvent(name, data) {},  // open, close, error, action
+  });
+  chat.say("Teach me the Italian Game"); // also open(), close(), remove()
+</script>
+```
+
+- **Which sites.** Only pages on the chat's own origin can embed it, because a host page can send messages for the user. List the others when you build the chat: `NEXT_PUBLIC_EMBED_ORIGINS=https://shop.example.com,https://www.example.com` (`*` for any). To stop other sites from framing the page at all, also send `Content-Security-Policy: frame-ancestors 'self' https://shop.example.com` from your web server.
+- **Token.** Requests to the backend carry what `getToken` returns as `Authorization: Bearer`. After a 401 it is called again and the request repeated once.
+- **Actions.** An action in the component library that the chat does not handle itself reaches the page as `onEvent("action", { name, params })`. The model wrote the parameters, so check them.
+- **Look.** On a phone the chat covers the screen. Set `--oiu-color`, `--oiu-icon-color` and `--oiu-bottom` on the page to change the button.
+- **H5.** Open the app's address directly, e.g. `https://chat.example.com/chess`.
+- **When it fails.** If the chat does not answer within 5 seconds of loading, the button or frame is removed; the reason is in the browser console and in `onEvent("error", reason)`.
+- **Saved chats.** Browsers keep an embedded page's storage apart for each host site, and Safari may clear it. Give the backend a `storage` if conversations must last.
+
+`examples/embed.html` is a page to try it with.
+
+### Static hosting
+
+`npm run build:static` writes the pages and `loader.js` to `out/`, for any web server or CDN. The API routes are not part of it: set `NEXT_PUBLIC_API_URL` to the server that has them, which must allow the chat's origin (CORS), or serve both from one origin.
+
 ## Project structure
 
 | File | Purpose |
 | --- | --- |
 | `src/app/layout.tsx` | Root layout: page metadata, the Inter font and `globals.css`. |
 | `src/app/page.tsx` | The chat page; `/chess` and `/clash` are the same with another app. |
+| `public/loader.js`, `src/lib/host.ts` | The two sides of [embedding](#embed-the-chat): the script on the host page, and the chat it opens. |
 | `src/apps/` | One file per app: its component library, backend, welcome screen and starter prompts. |
 | `src/lib/chat-app.tsx` | `defineApp`, and the `Chat` that renders any app through `AgentInterface`. |
 | `src/lib/chat-backend.ts`, `chat-format.ts`, `media.ts` | What an app needs from a server; see [Connect your own backend](#connect-your-own-backend). |
@@ -199,6 +239,7 @@ npm run generate && npm run prompt   # after changing a component schema, a func
 npm test                             # the functions, and every gallery program and prompt example parsed by the 1.0 parser
 npm run typecheck
 npm run build
+npm run build:static                 # the same pages without the API routes
 ```
 
 Then open `/gallery` (`npm run dev`), switch between light and dark, and try it at phone width.

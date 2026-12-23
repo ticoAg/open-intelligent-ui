@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { withBase } from "./base-path";
+import { apiUrl } from "./base-path";
 
 export type Place = { lat: number; lng: number };
 
@@ -12,7 +12,7 @@ export interface MediaSource {
 }
 
 async function getJson(path: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-  const response = await fetch(withBase(path), { signal });
+  const response = await fetch(apiUrl(path), { signal });
   if (!response.ok) throw new Error(`${path.split("?")[0]} ${response.status}`);
   return response.json();
 }

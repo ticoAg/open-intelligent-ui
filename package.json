@@ -12,6 +12,7 @@
     "prompt": "openui generate src/lib/library.ts --out src/generated/system-prompt.txt --prompt-options promptOptions && openui generate src/lib/library.ts --out src/generated/dashboard-system-prompt.txt --prompt-options dashboardPromptOptions && rm -f src/generated/*system-prompt.spec.json && openui generate src/lib/coach/library.ts --out src/generated/coach-system-prompt.txt --prompt-options coachPromptOptions && rm -f src/generated/*system-prompt.spec.json && openui generate src/lib/chess/library.ts --out src/generated/chess-system-prompt.txt --prompt-options chessPromptOptions && rm -f src/generated/*system-prompt.spec.json",
     "dev": "next dev",
     "build": "next build",
+    "build:static": "OAI_STATIC=1 next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 
@@ -20,6 +20,10 @@ export const metadata: Metadata = {
   openGraph: { title: "Open Intelligent UI", description, siteName: "OpenUI", type: "website" },
   twitter: { card: "summary_large_image", title: "Open Intelligent UI", description },
 };
+
+// On a phone: draw under the notch (.chat-shell keeps clear of it), and let the
+// keyboard shrink the page rather than cover the composer.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" };
 
 export default function RootLayout({
   children,

@@ -1,5 +1,5 @@
 import { Castle, Coins, Crown, Shield, Swords, Zap } from "lucide-react";
-import { withBase } from "@/lib/base-path";
+import { apiUrl } from "@/lib/base-path";
 import { defineApp } from "@/lib/chat-app";
 import { httpBackend } from "@/lib/chat-backend";
 import { openAIResponses } from "@/lib/chat-format";
@@ -11,7 +11,7 @@ export const clash = defineApp({
   name: "Deck Coach",
   welcome: "Which deck are we fixing?",
   library: coachLibrary,
-  backend: httpBackend({ url: withBase("/api/clash"), format: openAIResponses, media: siteMedia }),
+  backend: httpBackend({ url: apiUrl("/api/clash"), format: openAIResponses, media: siteMedia }),
   starters: [
     { displayText: "Counter Hog Rider", prompt: "Build me a deck that counters Hog Rider", icon: <Shield size={16} /> },
     { displayText: "Fix my deck", prompt: "Rate my deck and suggest swaps: Golem, Night Witch, Baby Dragon, Lumberjack, Tornado, Lightning, Barbarian Barrel, Mega Minion", icon: <Swords size={16} /> },
