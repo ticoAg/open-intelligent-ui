@@ -599,6 +599,10 @@
     "Score": {
       "signature": "Score(moves: string[], fen?: string) → number",
       "description": "The built-in engine's score after moves in pawns from white's side (+1.5 white is better, 99 or -99 is mate), from material and piece placement"
+    },
+    "With": {
+      "signature": "With(object: any, changes: any) → any",
+      "description": "Copy of an object with some fields changed, e.g. @Set($doc, @With($doc, {title: \"New\"}))"
     }
   },
   "actions": {
@@ -4694,6 +4698,22 @@
         "returns": {
           "type": "number"
         }
+      },
+      "With": {
+        "description": "Copy of an object with some fields changed, e.g. @Set($doc, @With($doc, {title: \"New\"}))",
+        "params": {
+          "type": "object",
+          "properties": {
+            "object": {},
+            "changes": {}
+          },
+          "required": [
+            "object",
+            "changes"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
       }
     },
     "actions": {

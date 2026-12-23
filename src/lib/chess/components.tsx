@@ -63,6 +63,248 @@ function arrowOf(text: unknown, fen: string): { from: Square; to: Square } | nul
   return move ? { from: move.from, to: move.to } : null;
 }
 
+type BoardProps = ReturnType<typeof boardProps> & {
+  moves: string[];
+  /** follow: the board's own reply, not the user's move. */
+  onMoves: (moves: string[], options?: { follow?: boolean }) => void;
+  streaming?: boolean;
+  /** Off where the page has its own undo. */
+  canUndo?: boolean;
+};
+
+export function Board({ moves, onMoves, streaming = false, canUndo = true, ...props }: BoardProps) {
+  const id = useId();
+  const { mode, side } = props;
+  const sideCode = side === "white" ? "w" : "b";
+  const key = moves.join(" ");
+  const state = useMemo(() => replay(moves, props.fen), [key, props.fen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { game, played } = state;
+  const fen = game.fen();
+  const turn = game.turn();
+  const over = game.isGameOver();
+  const line = props.line;
+  const progress = mode === "line" && line ? lineProgress(state.san, line, props.fen) : null;
+
+  const [selected, setSelected] = useState<Square | null>(null);
+  const [drag, setDrag] = useState<{ from: Square; x: number; y: number } | null>(null);
+  const [wrong, setWrong] = useState<Square | null>(null);
+  const [hint, setHint] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const boardRef = useRef<HTMLDivElement>(null);
+
+  const canMove = !streaming && !over && mode !== "view" && (mode === "free" || turn === sideCode) && !(progress && (progress.done || !progress.onLine));
+  const targets = useMemo(() => (selected ? game.moves({ square: selected, verbose: true }) : []), [selected, game]);
+
+  const push = (san: string, options?: { follow?: boolean }) => onMoves([...state.san, san], options);
+
+  // The board's own replies: the engine in computer mode, the line's next move in line mode.
+  useEffect(() => {
+    if (streaming || over || turn === sideCode) return;
+    let reply: (() => string | null) | null = null;
+    if (mode === "computer") {
+      const level = LEVEL[props.level];
+      reply = () => bestMove(state.san, props.fen, level.depth, level.jitter);
+    } else if (mode === "line" && progress?.onLine && progress.next) {
+      const next = progress.next;
+      reply = () => next;
+    }
+    if (!reply) return;
+    setThinking(true);
+    // Wait a beat so the user's move is drawn before the search blocks the thread.
+    const timer = window.setTimeout(() => {
+      const san = reply!();
+      setThinking(false);
+      if (san) push(san, { follow: true });
+    }, mode === "computer" ? 350 : 450);
+    return () => {
+      window.clearTimeout(timer);
+      setThinking(false);
+    };
+  }, [key, mode, side, props.fen, streaming]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setSelected(null);
+    setHint(false);
+  }, [key]);
+
+  const attempt = (from: Square, to: Square) => {
+    const move = targets.find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === "q"));
+    if (!move) return false;
+    if (progress && progress.next && move.san !== progress.next) {
+      setWrong(to);
+      window.setTimeout(() => setWrong(null), 700);
+      setSelected(null);
+      return true;
+    }
+    push(move.san);
+    return true;
+  };
+
+  const ownPiece = (sq: Square) => {
+    const p = game.get(sq);
+    return !!p && (mode === "free" ? p.color === turn : p.color === sideCode && turn === sideCode);
+  };
+
+  const squareAt = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest("[data-square]") as HTMLElement | null)?.dataset.square as Square | undefined;
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!canMove) return;
+    const sq = squareAt(event.clientX, event.clientY);
+    if (!sq) return;
+    if (selected && selected !== sq && attempt(selected, sq)) return;
+    if (ownPiece(sq)) {
+      setSelected(sq);
+      setDrag({ from: sq, x: event.clientX, y: event.clientY });
+      boardRef.current?.setPointerCapture(event.pointerId);
+    } else setSelected(null);
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (drag) setDrag({ ...drag, x: event.clientX, y: event.clientY });
+  };
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (!drag) return;
+    const sq = squareAt(event.clientX, event.clientY);
+    setDrag(null);
+    if (sq && sq !== drag.from) attempt(drag.from, sq);
+  };
+
+  const last: Move | undefined = played.at(-1);
+  const checkSquare = game.inCheck() ? game.board().flat().find((p) => p && p.type === "k" && p.color === turn)?.square : null;
+  const highlights = new Set(props.highlights.map(squareName).filter(Boolean));
+  const arrows = props.arrows.map((a) => arrowOf(a, fen)).filter((a): a is { from: Square; to: Square } => !!a);
+  if (hint && progress?.next) {
+    const a = arrowOf(progress.next, fen);
+    if (a) arrows.push(a);
+  }
+  const ranks = side === "white" ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
+  const files = side === "white" ? FILES : [...FILES].reverse();
+  const at = (sq: Square) => ({ x: files.indexOf(sq[0]) + 0.5, y: ranks.indexOf(Number(sq[1])) + 0.5 });
+  const rect = boardRef.current?.getBoundingClientRect();
+
+  const status = streaming
+    ? null
+    : over
+      ? positionInfo(state.san, props.fen).status
+      : progress && !progress.onLine
+        ? "Off the line"
+        : progress?.done
+          ? "Line complete"
+          : thinking
+            ? mode === "computer"
+              ? "Thinking…"
+              : "Opponent to move…"
+            : wrong
+              ? "Not that one, try again"
+              : mode === "view"
+                ? null
+                : mode === "free"
+                  ? `${turn === "w" ? "White" : "Black"} to move`
+                  : game.inCheck()
+                    ? "Check! Your move"
+                    : "Your move";
+
+  const undo = () => {
+    // In computer and line modes, take back the reply too, so it is the user's move again.
+    const first = newGame(props.fen).turn();
+    const turnAfter = (n: number) => (n % 2 === 0 ? first : first === "w" ? "b" : "w");
+    let n = state.san.length - 1;
+    if (mode !== "free") while (n > 0 && turnAfter(n) !== sideCode) n -= 1;
+    onMoves(state.san.slice(0, Math.max(0, n)));
+  };
+
+  return (
+    <div className="ch-wrap">
+      <div
+        ref={boardRef}
+        className={cx("ch-board", canMove && "is-live")}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => setDrag(null)}
+        role="img"
+        aria-label={`Chess position: ${fen}`}
+      >
+        {ranks.map((rank, r) =>
+          files.map((file, f) => {
+            const sq = `${file}${rank}` as Square;
+            const piece = game.get(sq);
+            const dark = (FILES.indexOf(file) + rank) % 2 === 1;
+            const target = targets.find((m) => m.to === sq);
+            return (
+              <div
+                key={sq}
+                data-square={sq}
+                className={cx(
+                  "ch-sq",
+                  dark ? "is-dark" : "is-light",
+                  (last?.from === sq || last?.to === sq) && "is-last",
+                  selected === sq && "is-selected",
+                  highlights.has(sq) && "is-marked",
+                  checkSquare === sq && "is-check",
+                  wrong === sq && "is-wrong",
+                )}
+              >
+                {f === 0 ? <span className="ch-coord is-rank">{rank}</span> : null}
+                {r === 7 ? <span className="ch-coord is-file">{file}</span> : null}
+                {piece ? <PieceGlyph color={piece.color} type={piece.type} className={drag?.from === sq ? "is-lifted" : undefined} /> : null}
+                {target ? <span className={cx("ch-dot", target.captured && "is-capture")} /> : null}
+              </div>
+            );
+          }),
+        )}
+        {arrows.length ? (
+          <svg className="ch-arrows" viewBox="0 0 8 8" aria-hidden>
+            <defs>
+              <marker id={`${id}-head`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3" orient="auto">
+                <path d="M0 0 L10 5 L0 10 z" className="ch-arrow-head" />
+              </marker>
+            </defs>
+            {arrows.map((a, i) => {
+              const p = at(a.from);
+              const q = at(a.to);
+              const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+              const end = { x: q.x - ((q.x - p.x) / len) * 0.35, y: q.y - ((q.y - p.y) / len) * 0.35 };
+              return <line key={i} x1={p.x} y1={p.y} x2={end.x} y2={end.y} className="ch-arrow" markerEnd={`url(#${id}-head)`} />;
+            })}
+          </svg>
+        ) : null}
+        {drag && rect ? (
+          <span className="ch-ghost" style={{ left: drag.x - rect.left, top: drag.y - rect.top, width: rect.width / 8, height: rect.width / 8 }}>
+            {(() => {
+              const p = game.get(drag.from);
+              return p ? <PieceGlyph color={p.color} type={p.type} /> : null;
+            })()}
+          </span>
+        ) : null}
+      </div>
+      {mode !== "view" ? (
+        <div className="ch-bar">
+          <span className={cx("ch-status", wrong && "is-bad", (progress?.done || game.isCheckmate()) && "is-good")}>
+            {thinking ? <span className="ch-spinner" /> : null}
+            {status}
+          </span>
+          <span className="ch-tools">
+            {mode === "line" && progress?.next && turn === sideCode ? (
+              <button type="button" className="ch-tool" onClick={() => setHint(!hint)} disabled={streaming}>
+                <Glyph name="lightbulb" size={14} /> Hint
+              </button>
+            ) : null}
+            {canUndo ? (
+              <button type="button" className="ch-tool" onClick={undo} disabled={streaming || !state.san.length}>
+                <Glyph name="undo-2" size={14} /> Undo
+              </button>
+            ) : null}
+            <button type="button" className="ch-tool" onClick={() => onMoves([])} disabled={streaming || !state.san.length}>
+              <Glyph name="rotate-ccw" size={14} /> Reset
+            </button>
+          </span>
+        </div>
+      ) : null}
+      {state.bad && !streaming ? <div className="ch-warn">Stopped at {state.bad}: not a legal move here.</div> : null}
+    </div>
+  );
+}
+
 export const ChessBoard = defineComponent({
   name: "ChessBoard",
   props: z.object({
@@ -77,271 +319,46 @@ export const ChessBoard = defineComponent({
   }),
   description:
     'A board showing the position after moves (SAN, from fen or the start). Pass a $variable as moves and the user\'s moves append to it. mode: "view" (default, no moving), "free" (user moves both sides), "computer" (user plays side, the built-in engine answers at level), "line" (user must play side\'s moves of line, a full move list from the same start; the board plays the other side and rejects wrong moves). side also turns the board. arrows is a list of "g1f3" or SAN moves in the shown position, e.g. [@BestMove($moves)]; highlights is a list of squares.',
-  component: function ChessBoardView({ props: raw, statementId }) {
+  component: function ChessBoardView({ props, statementId }) {
     const id = useId();
-    const field = useStateField(statementId || id, raw.moves);
+    const field = useStateField(statementId || id, props.moves);
     const streaming = useIsStreaming();
-    const props = boardProps(raw);
-    const { mode, side } = props;
-    const sideCode = side === "white" ? "w" : "b";
     const moves = useMemo(() => strings(field.value), [field.value]);
-    const key = moves.join(" ");
-    const state = useMemo(() => replay(moves, props.fen), [key, props.fen]); // eslint-disable-line react-hooks/exhaustive-deps
-    const { game, played } = state;
-    const fen = game.fen();
-    const turn = game.turn();
-    const over = game.isGameOver();
-    const line = props.line;
-    const progress = mode === "line" && line ? lineProgress(state.san, line, props.fen) : null;
-
-    const [selected, setSelected] = useState<Square | null>(null);
-    const [drag, setDrag] = useState<{ from: Square; x: number; y: number } | null>(null);
-    const [wrong, setWrong] = useState<Square | null>(null);
-    const [hint, setHint] = useState(false);
-    const [thinking, setThinking] = useState(false);
-    const boardRef = useRef<HTMLDivElement>(null);
-
-    const canMove = !streaming && !over && mode !== "view" && (mode === "free" || turn === sideCode) && !(progress && (progress.done || !progress.onLine));
-    const targets = useMemo(() => (selected ? game.moves({ square: selected, verbose: true }) : []), [selected, game]);
-
-    const push = (san: string) => field.setValue([...state.san, san]);
-
-    // The board's own replies: the engine in computer mode, the line's next move in line mode.
-    useEffect(() => {
-      if (streaming || over || turn === sideCode) return;
-      let reply: (() => string | null) | null = null;
-      if (mode === "computer") {
-        const level = LEVEL[props.level];
-        reply = () => bestMove(state.san, props.fen, level.depth, level.jitter);
-      } else if (mode === "line" && progress?.onLine && progress.next) {
-        const next = progress.next;
-        reply = () => next;
-      }
-      if (!reply) return;
-      setThinking(true);
-      // Wait a beat so the user's move is drawn before the search blocks the thread.
-      const timer = window.setTimeout(() => {
-        const san = reply!();
-        setThinking(false);
-        if (san) push(san);
-      }, mode === "computer" ? 350 : 450);
-      return () => {
-        window.clearTimeout(timer);
-        setThinking(false);
-      };
-    }, [key, mode, streaming]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-      setSelected(null);
-      setHint(false);
-    }, [key]);
-
-    const attempt = (from: Square, to: Square) => {
-      const move = targets.find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === "q"));
-      if (!move) return false;
-      if (progress && progress.next && move.san !== progress.next) {
-        setWrong(to);
-        window.setTimeout(() => setWrong(null), 700);
-        setSelected(null);
-        return true;
-      }
-      push(move.san);
-      return true;
-    };
-
-    const ownPiece = (sq: Square) => {
-      const p = game.get(sq);
-      return !!p && (mode === "free" ? p.color === turn : p.color === sideCode && turn === sideCode);
-    };
-
-    const squareAt = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest("[data-square]") as HTMLElement | null)?.dataset.square as Square | undefined;
-
-    const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-      if (!canMove) return;
-      const sq = squareAt(event.clientX, event.clientY);
-      if (!sq) return;
-      if (selected && selected !== sq && attempt(selected, sq)) return;
-      if (ownPiece(sq)) {
-        setSelected(sq);
-        setDrag({ from: sq, x: event.clientX, y: event.clientY });
-        boardRef.current?.setPointerCapture(event.pointerId);
-      } else setSelected(null);
-    };
-    const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-      if (drag) setDrag({ ...drag, x: event.clientX, y: event.clientY });
-    };
-    const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
-      if (!drag) return;
-      const sq = squareAt(event.clientX, event.clientY);
-      setDrag(null);
-      if (sq && sq !== drag.from) attempt(drag.from, sq);
-    };
-
-    const last: Move | undefined = played.at(-1);
-    const checkSquare = game.inCheck() ? game.board().flat().find((p) => p && p.type === "k" && p.color === turn)?.square : null;
-    const highlights = new Set(props.highlights.map(squareName).filter(Boolean));
-    const arrows = props.arrows.map((a) => arrowOf(a, fen)).filter((a): a is { from: Square; to: Square } => !!a);
-    if (hint && progress?.next) {
-      const a = arrowOf(progress.next, fen);
-      if (a) arrows.push(a);
-    }
-    const ranks = side === "white" ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
-    const files = side === "white" ? FILES : [...FILES].reverse();
-    const at = (sq: Square) => ({ x: files.indexOf(sq[0]) + 0.5, y: ranks.indexOf(Number(sq[1])) + 0.5 });
-    const rect = boardRef.current?.getBoundingClientRect();
-
-    const status = streaming
-      ? null
-      : over
-        ? positionInfo(state.san, props.fen).status
-        : progress && !progress.onLine
-          ? "Off the line"
-          : progress?.done
-            ? "Line complete"
-            : thinking
-              ? mode === "computer"
-                ? "Thinking…"
-                : "Opponent to move…"
-              : wrong
-                ? "Not that one, try again"
-                : mode === "view"
-                  ? null
-                  : mode === "free"
-                    ? `${turn === "w" ? "White" : "Black"} to move`
-                    : game.inCheck()
-                      ? "Check! Your move"
-                      : "Your move";
-
-    const undo = () => {
-      // In computer and line modes, take back the reply too, so it is the user's move again.
-      const first = newGame(props.fen).turn();
-      const turnAfter = (n: number) => (n % 2 === 0 ? first : first === "w" ? "b" : "w");
-      let n = state.san.length - 1;
-      if (mode !== "free") while (n > 0 && turnAfter(n) !== sideCode) n -= 1;
-      field.setValue(state.san.slice(0, Math.max(0, n)));
-    };
-
-    return (
-      <div className="ch-wrap">
-        <div
-          ref={boardRef}
-          className={cx("ch-board", canMove && "is-live")}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={() => setDrag(null)}
-          role="img"
-          aria-label={`Chess position: ${fen}`}
-        >
-          {ranks.map((rank, r) =>
-            files.map((file, f) => {
-              const sq = `${file}${rank}` as Square;
-              const piece = game.get(sq);
-              const dark = (FILES.indexOf(file) + rank) % 2 === 1;
-              const target = targets.find((m) => m.to === sq);
-              return (
-                <div
-                  key={sq}
-                  data-square={sq}
-                  className={cx(
-                    "ch-sq",
-                    dark ? "is-dark" : "is-light",
-                    (last?.from === sq || last?.to === sq) && "is-last",
-                    selected === sq && "is-selected",
-                    highlights.has(sq) && "is-marked",
-                    checkSquare === sq && "is-check",
-                    wrong === sq && "is-wrong",
-                  )}
-                >
-                  {f === 0 ? <span className="ch-coord is-rank">{rank}</span> : null}
-                  {r === 7 ? <span className="ch-coord is-file">{file}</span> : null}
-                  {piece ? <PieceGlyph color={piece.color} type={piece.type} className={drag?.from === sq ? "is-lifted" : undefined} /> : null}
-                  {target ? <span className={cx("ch-dot", target.captured && "is-capture")} /> : null}
-                </div>
-              );
-            }),
-          )}
-          {arrows.length ? (
-            <svg className="ch-arrows" viewBox="0 0 8 8" aria-hidden>
-              <defs>
-                <marker id={`${id}-head`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3" orient="auto">
-                  <path d="M0 0 L10 5 L0 10 z" className="ch-arrow-head" />
-                </marker>
-              </defs>
-              {arrows.map((a, i) => {
-                const p = at(a.from);
-                const q = at(a.to);
-                const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-                const end = { x: q.x - ((q.x - p.x) / len) * 0.35, y: q.y - ((q.y - p.y) / len) * 0.35 };
-                return <line key={i} x1={p.x} y1={p.y} x2={end.x} y2={end.y} className="ch-arrow" markerEnd={`url(#${id}-head)`} />;
-              })}
-            </svg>
-          ) : null}
-          {drag && rect ? (
-            <span className="ch-ghost" style={{ left: drag.x - rect.left, top: drag.y - rect.top, width: rect.width / 8, height: rect.width / 8 }}>
-              {(() => {
-                const p = game.get(drag.from);
-                return p ? <PieceGlyph color={p.color} type={p.type} /> : null;
-              })()}
-            </span>
-          ) : null}
-        </div>
-        {mode !== "view" ? (
-          <div className="ch-bar">
-            <span className={cx("ch-status", wrong && "is-bad", (progress?.done || game.isCheckmate()) && "is-good")}>
-              {thinking ? <span className="ch-spinner" /> : null}
-              {status}
-            </span>
-            <span className="ch-tools">
-              {mode === "line" && progress?.next && turn === sideCode ? (
-                <button type="button" className="ch-tool" onClick={() => setHint(!hint)} disabled={streaming}>
-                  <Glyph name="lightbulb" size={14} /> Hint
-                </button>
-              ) : null}
-              <button type="button" className="ch-tool" onClick={undo} disabled={streaming || !state.san.length}>
-                <Glyph name="undo-2" size={14} /> Undo
-              </button>
-              <button type="button" className="ch-tool" onClick={() => field.setValue([])} disabled={streaming || !state.san.length}>
-                <Glyph name="rotate-ccw" size={14} /> Reset
-              </button>
-            </span>
-          </div>
-        ) : null}
-        {state.bad && !streaming ? <div className="ch-warn">Stopped at {state.bad}: not a legal move here.</div> : null}
-      </div>
-    );
+    return <Board {...boardProps(props)} moves={moves} onMoves={(next) => field.setValue(next)} streaming={streaming} />;
   },
 });
+
+export function Moves({ moves, fen }: { moves: string[]; fen?: string }) {
+  const { san, game } = replay(moves, fen);
+  // A position with black to move starts the sheet on "1...".
+  const start = newGame(fen);
+  const offset = start.turn() === "b" ? 1 : 0;
+  const first = start.moveNumber();
+  const cells: (string | null)[] = [...Array(offset).fill(null), ...san];
+  const rows = Array.from({ length: Math.ceil(cells.length / 2) }, (_, i) => cells.slice(i * 2, i * 2 + 2));
+  if (!san.length) return <div className="ch-moves is-empty">No moves yet</div>;
+  return (
+    <ol className="ch-moves" aria-label="Moves">
+      {rows.map((pair, i) => (
+        <li key={i} className="ch-move-row">
+          <span className="ch-move-no">{first + i}.</span>
+          {pair.map((m, j) => (
+            <span key={j} className={cx("ch-move", i * 2 + j === cells.length - 1 && "is-latest")}>
+              {m ?? "…"}
+            </span>
+          ))}
+        </li>
+      ))}
+      {game.isGameOver() ? <li className="ch-move-result">{positionInfo(san, fen).result}</li> : null}
+    </ol>
+  );
+}
 
 export const MoveList = defineComponent({
   name: "MoveList",
   props: z.object({ moves: z.array(z.string()), fen: z.string().optional() }),
   description: "The moves as a numbered score sheet (1. e4 e5 2. Nf3 …), the latest one marked.",
-  component: ({ props }) => {
-    const { san, game } = replay(strings(props.moves), props.fen);
-    // A position with black to move starts the sheet on "1...".
-    const start = newGame(props.fen);
-    const offset = start.turn() === "b" ? 1 : 0;
-    const first = start.moveNumber();
-    const cells: (string | null)[] = [...Array(offset).fill(null), ...san];
-    const rows = Array.from({ length: Math.ceil(cells.length / 2) }, (_, i) => cells.slice(i * 2, i * 2 + 2));
-    if (!san.length) return <div className="ch-moves is-empty">No moves yet</div>;
-    return (
-      <ol className="ch-moves" aria-label="Moves">
-        {rows.map((pair, i) => (
-          <li key={i} className="ch-move-row">
-            <span className="ch-move-no">{first + i}.</span>
-            {pair.map((m, j) => (
-              <span key={j} className={cx("ch-move", i * 2 + j === cells.length - 1 && "is-latest")}>
-                {m ?? "…"}
-              </span>
-            ))}
-          </li>
-        ))}
-        {game.isGameOver() ? <li className="ch-move-result">{positionInfo(san, props.fen).result}</li> : null}
-      </ol>
-    );
-  },
+  component: ({ props }) => <Moves moves={strings(props.moves)} fen={props.fen} />,
 });
 
 export const EvalBar = defineComponent({

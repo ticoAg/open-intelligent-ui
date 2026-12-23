@@ -8,11 +8,13 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps,
 import { runLibraryAction } from "./actions";
 import { withBase } from "./base-path";
 import type { ChatBackend } from "./chat-backend";
+import { docAnswer, DocPane, DocPaneProvider, docSessions, DocToggle, withDocument, type AppDocument } from "./chat-doc";
 import { chatInterface } from "./chat-interface";
-import { localChatStorage, SaveMessages } from "./chat-storage";
+import { localChatStorage, localDocs, SaveMessages } from "./chat-storage";
 import { webUrl } from "./components/style";
 import { actInHost, closeInHost, connectHost, hostState } from "./host";
 import { MediaProvider } from "./media";
+import { SAVE_DOC } from "./shared-doc";
 
 // The chat opens @OpenUrl with a plain window.open of whatever URL the model wrote, and on
 // openui.com this page shares its origin with the rest of the site. So only http(s) URLs open,
@@ -25,13 +27,15 @@ if (typeof window !== "undefined") {
   };
 }
 
-export type AppOptions = {
+export type AppOptions<T = unknown> = {
   /** Keeps this app's saved threads apart from the others'. Changing it hides them. */
   id: string;
   name: string;
   /** Its question on the empty page. */
   welcome: string;
   library: Library;
+  /** What the user and the model work on together, shown beside the chat. The library needs documentFunctions. */
+  document?: AppDocument<T>;
   backend: ChatBackend;
   starters: ComponentProps<typeof AgentInterface>["starters"];
   toolLabels?: ComponentProps<typeof ToolLabelsProvider>["labels"];
@@ -39,10 +43,18 @@ export type AppOptions = {
   notice?: ReactNode;
 };
 
+const docLabels = { [SAVE_DOC]: { running: "正在更新", done: "已更新", failed: "更新失败" } };
+
 /** One app, defined once per page load; <Chat> shows it. */
-export function defineApp({ backend, ...app }: AppOptions) {
+export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
   const storage = backend.storage ?? (typeof window === "undefined" ? undefined : localChatStorage(app.id));
-  return { ...app, storage, media: backend.media ?? null, chat: chatInterface(backend.llm, app.library) };
+  const shared = { ...app, storage, media: backend.media ?? null };
+  if (!document) return { ...shared, chat: chatInterface(backend.llm, app.library), doc: null };
+  // The view takes the T that this app's own schema checked.
+  const doc = { document: document as unknown as AppDocument, sessions: docSessions(document, backend.docs ?? localDocs(app.id)) };
+  const { llm, components } = chatInterface(withDocument(backend.llm, doc.sessions), app.library);
+  const AssistantMessage = docAnswer({ ...doc, library: app.library, onAction });
+  return { ...shared, toolLabels: { ...docLabels, ...app.toolLabels }, chat: { llm, components: { ...components, AssistantMessage } }, doc };
 }
 
 // The chat sends @ToAssistant and opens @OpenUrl itself; every other action,
@@ -72,39 +84,48 @@ function HostMessages() {
 
 export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
   const { theme, closable } = useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer);
+  const toggle = app.doc && <DocToggle {...app.doc} />;
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
   return (
     <ThemeProvider mode={theme}>
       <MediaProvider value={app.media}>
         <ToolLabelsProvider labels={app.toolLabels ?? {}}>
-          <div className="chat-shell">
-            <AgentInterface
-              {...app.chat}
-              storage={app.storage}
-              componentLibrary={app.library}
-              onAction={onAction}
-              agentName={app.name}
-              logoUrl={withBase("/shiro-face.svg")}
-              theme={{ mode: theme }}
-              starters={app.starters}
-            >
-              {closable && (
-                <AgentInterface.MobileHeader
-                  actions={<IconButton size="medium" variant="tertiary" icon={<X size="1em" />} aria-label="Close chat" onClick={closeInHost} />}
+          <DocPaneProvider>
+            <div className="chat-shell">
+              <AgentInterface
+                {...app.chat}
+                storage={app.storage}
+                componentLibrary={app.library}
+                onAction={onAction}
+                agentName={app.name}
+                logoUrl={withBase("/shiro-face.svg")}
+                theme={{ mode: theme }}
+                starters={app.starters}
+              >
+                {(closable || toggle) && (
+                  <AgentInterface.MobileHeader
+                    actions={
+                      <>
+                        {toggle}
+                        {closable && <IconButton size="medium" variant="tertiary" icon={<X size="1em" />} aria-label="Close chat" onClick={closeInHost} />}
+                      </>
+                    }
+                  />
+                )}
+                <AgentInterface.ThreadHeader showChatTitle={false} end={toggle} />
+                <AgentInterface.Welcome
+                  image={<img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />}
+                  title={app.welcome}
+                  starterVariant="card"
+                  glowAnimation
                 />
-              )}
-              <AgentInterface.ThreadHeader showChatTitle={false} />
-              <AgentInterface.Welcome
-                image={<img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />}
-                title={app.welcome}
-                starterVariant="card"
-                glowAnimation
-              />
-              <HostMessages />
-              {app.storage?.saveMessages && <SaveMessages save={app.storage.saveMessages} />}
-            </AgentInterface>
-            {app.notice}
-          </div>
+                <HostMessages />
+                {app.doc && <DocPane {...app.doc} />}
+                {app.storage?.saveMessages && <SaveMessages save={app.storage.saveMessages} />}
+              </AgentInterface>
+              {app.notice}
+            </div>
+          </DocPaneProvider>
         </ToolLabelsProvider>
       </MediaProvider>
     </ThemeProvider>

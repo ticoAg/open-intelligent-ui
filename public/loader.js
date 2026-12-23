@@ -68,8 +68,9 @@
    * target: an element (or selector) the chat fills; a button in the corner when left out.
    * getToken: returns, or resolves to, the token sent with every request; called again when the server answers 401.
    * theme: "light" (default) or "dark".
-   * onEvent(name, data): "open", "close", "error" (a reason) and "action" (what an answer asked the page to do:
-   * the model wrote it, so check it like any other input).
+   * onEvent(name, data): "open", "close", "error" (a reason), "doc" (the shared document was
+   * loaded or saved: { threadId, rev }) and "action" (what an answer asked the page to do: the model wrote it, so
+   * check it like any other input).
    */
   function mount({ app = "", target, getToken, theme = "light", onEvent = () => {} } = {}) {
     if (!/^[\w-]*$/.test(app)) throw new Error(`OIU: "${app}" is not an app name`);
@@ -124,6 +125,7 @@
         for (const message of waiting.splice(0)) port.postMessage(message);
       }
       if (data.type === "close" && widget) close();
+      if (data.type === "doc") onEvent("doc", data.doc);
       if (data.type === "action") onEvent("action", data.action);
       if (data.type === "token") {
         const from = port;

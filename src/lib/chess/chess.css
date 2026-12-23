@@ -116,3 +116,10 @@
 .ch-chip.is-sm { font-size: 18px; }
 .ch-chip.is-md { font-size: 28px; }
 .ch-chip.is-lg { font-size: 44px; }
+
+/* The board beside the chat. */
+.ch-pane { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 560px; margin: 0 auto; }
+.ch-pane .ch-wrap { max-width: none; }
+.ch-levels { display: flex; gap: 4px; align-self: center; }
+.ch-levels button { padding: 5px 14px; border-radius: 999px; font-size: 13px; text-transform: capitalize; color: var(--openui-text-neutral-secondary); }
+.ch-levels button[aria-checked="true"] { background: var(--ch-track); color: var(--openui-text-neutral-primary); }
