@@ -1,6 +1,7 @@
 import type { ChatCompletionChunk } from "openai/resources/chat/completions";
 import { describe, expect, it } from "vitest";
-import { asResponsesEvents, withReasoningSummary } from "./chat-handler";
+import { runAgent } from "./agent/run";
+import { withReasoningSummary } from "./chat-handler";
 import { observeReasoning, reasoningDelta, reasoningText } from "./reasoning";
 
 describe("streamed reasoning", () => {
@@ -23,7 +24,7 @@ describe("streamed reasoning", () => {
       }
     }
     const events = [];
-    for await (const event of asResponsesEvents(chunks())) events.push(event);
+    for await (const event of runAgent(chunks())) events.push(event);
     expect(events.map((e) => e.type)).toEqual([
       "response.output_item.added", reasoningDelta, reasoningDelta, "response.output_text.delta",
       "response.output_text.delta", "response.output_text.done", "response.completed",
