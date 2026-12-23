@@ -2,77 +2,87 @@
 
 import {
   fetchLLM, GenUIUserMessage, openAIConversationMessageFormat, openAIResponsesAdapter,
-  useThread, type ChatLLM, type UserMessage,
+  TimelineEntry, useThread, type ChatLLM, type ToolActivity, type UserMessage,
 } from "@openuidev/react-ui";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
 import { withBase } from "./base-path";
 import { observeReasoning } from "./reasoning";
+import { createReasoning, noReasoning, traceSteps } from "./trace";
 
-// The SDK sends the same user message object it renders. Keep the extra
-// text outside the serialized message and release it when the turn goes away.
-function createNotes() {
-  let text = "";
-  let frame = 0;
-  const listeners = new Set<() => void>();
-  return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    read: () => text,
-    append(delta: string) {
-      text += delta;
-      // Tokens can arrive far faster than the screen refreshes; render once per frame.
-      frame ||= requestAnimationFrame(() => {
-        frame = 0;
-        for (const notify of listeners) notify();
-      });
-    },
-  };
-}
-
-const notes = new WeakMap<UserMessage, ReturnType<typeof createNotes>>();
-function notesFor(message: UserMessage) {
-  let store = notes.get(message);
+// The SDK sends the same user message object it renders. Keep the reasoning
+// outside the serialized message and release it when the turn goes away.
+const reasoning = new WeakMap<UserMessage, ReturnType<typeof createReasoning>>();
+function reasoningFor(message: UserMessage) {
+  let store = reasoning.get(message);
   if (!store) {
-    store = createNotes();
-    notes.set(message, store);
+    store = createReasoning();
+    reasoning.set(message, store);
   }
   return store;
 }
 
-function QuestionWithReasoning({ message }: { message: UserMessage }) {
-  const store = notesFor(message);
-  const text = useSyncExternalStore(store.subscribe, store.read, store.read);
-  // Tool calls and their results follow the question too; only answer text ends the thinking.
-  const thinking = useThread((s) => s.isRunning && !s.messages.slice(s.messages.lastIndexOf(message) + 1).some((m) => m.role === "user" || (m.role === "assistant" && m.content)));
-  const body = useRef<HTMLDivElement>(null);
+const Thought = memo(function Thought({ text, live, open }: { text: string; live: boolean; open: boolean }) {
+  const body = useRef<HTMLElement>(null);
   const follow = useRef(true);
   useEffect(() => {
     const el = body.current;
-    if (el && thinking && follow.current) el.scrollTop = el.scrollHeight;
-  }, [thinking, text]);
+    if (el && live && follow.current) el.scrollTop = el.scrollHeight;
+  }, [live, text]);
+  // Closed, the summary shows its first lines.
+  return (
+    <details className="chat-thought" open={open}>
+      <summary
+        ref={body}
+        onScroll={({ currentTarget: el }) => {
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12;
+        }}
+      >
+        {text}
+      </summary>
+    </details>
+  );
+});
+
+function ToolStep({ activity, live }: { activity: ToolActivity; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <TimelineEntry activity={activity} isLast={live} forceDefault open={open} onOpenChange={setOpen} />;
+}
+
+function QuestionWithTrace({ message }: { message: UserMessage }) {
+  const store = reasoningFor(message);
+  const notes = useSyncExternalStore(store.subscribe, store.read, () => noReasoning);
+  const messages = useThread((s) => s.messages);
+  const isRunning = useThread((s) => s.isRunning);
+  const turn = messages.slice(messages.findIndex((m) => m.id === message.id) + 1);
+  const next = turn.findIndex((m) => m.role === "user");
+  if (next >= 0) turn.length = next;
+  // Text alone is the answer; text with calls is part of the way there.
+  const working = isRunning && next < 0 && !turn.some((m) => m.role === "assistant" && m.content && !m.toolCalls?.length);
+  const steps = traceSteps(turn, notes, working);
   return (
     <>
       <GenUIUserMessage message={message} />
-      {text && (
-        <details className="chat-reasoning" open={thinking} lang="zh-CN">
-          <summary>{thinking ? "正在思考…" : "思考过程"}</summary>
-          <div
-            ref={body}
-            tabIndex={0}
-            onScroll={({ currentTarget: el }) => {
-              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12;
-            }}
-          >
-            {text}
+      {steps.length > 0 && (
+        <details className="chat-trace" open={working} data-working={working || undefined} lang="zh-CN">
+          <summary>{working ? "正在思考…" : "思考过程"}</summary>
+          <div>
+            {steps.map((step) =>
+              step.type === "tool" ? (
+                <ToolStep key={step.id} activity={step.activity} live={working} />
+              ) : (
+                <Thought key={step.id} text={step.text} live={step.live} open={step.live || steps.length === 1} />
+              ),
+            )}
           </div>
         </details>
       )}
     </>
   );
 }
+
+// The question's trace shows the calls among the reasoning, so the chat's own list of them is not needed.
+const NoTimeline = () => null;
 
 export function chatInterface(path: string, library: PreviewLibrary) {
   const base = fetchLLM({
@@ -89,9 +99,11 @@ export function chatInterface(path: string, library: PreviewLibrary) {
       const response = await base.send({ ...params, messages });
       const question = params.messages.at(-1);
       if (!response.ok || !response.body || question?.role !== "user") return response;
-      const stream = response.body.pipeThrough(observeReasoning(notesFor(question).append));
+      const store = reasoningFor(question);
+      store.reset(); // a question can be sent again
+      const stream = response.body.pipeThrough(observeReasoning(store.append, store.called));
       return new Response(stream, response);
     },
   };
-  return { llm, components: { UserMessage: QuestionWithReasoning } };
+  return { llm, components: { UserMessage: QuestionWithTrace, ToolCallTimeline: NoTimeline } };
 }

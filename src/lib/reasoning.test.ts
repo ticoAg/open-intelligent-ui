@@ -37,6 +37,9 @@ describe("streamed reasoning", () => {
       'data: {"type":"response.reasoning_text.delta","delta":"路线"}\r\n\r\n',
       'data: {"type":"response.output_text.delta","delta":"answer"}\n\n',
       'data: {"type":"response.reasoning_text.delta","delta":42}\n\n',
+      'data: {"type":"response.output_item.added","item":{"type":"message","id":"m"}}\n\n',
+      'data: {"type":"response.output_item.added","item":{"type":"function_call","id":"i","call_id":"c"}}\n\n',
+      'data: {"type":"response.output_item.added","item":{"type":"function_call_output","call_id":"c"}}\n\n',
       'data: response.reasoning.invalid\n\n',
       'data: {"type":"response.reasoning_summary_text.delta","delta":"摘要"}',
     ].join("");
@@ -49,9 +52,9 @@ describe("streamed reasoning", () => {
         controller.enqueue(bytes.slice(split));
         controller.close();
       },
-    }).pipeThrough(observeReasoning((text) => seen.push(text)));
+    }).pipeThrough(observeReasoning((text) => seen.push(text), (id) => seen.push(`call ${id}`)));
     expect(await new Response(stream).text()).toBe(source);
-    expect(seen).toEqual(["路线", "摘要"]);
+    expect(seen).toEqual(["路线", "call c", "摘要"]);
   });
 
   it("asks again without a summary only when the summary is what was refused", async () => {

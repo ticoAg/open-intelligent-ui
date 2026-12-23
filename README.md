@@ -76,7 +76,7 @@ When a provider streams reasoning text or a reasoning summary, the chat, chess a
 
 ## Web search
 
-With `ANYSEARCH_API_KEY` (or `WEB_SEARCH=anysearch`) set, the model behind `LLM_BASE_URL` or Ollama can call two tools before it answers: `web_search` and `read_page`, both through [AnySearch](https://www.anysearch.com/docs). The model must support tool calls. The queries and page addresses go to AnySearch. The chat shows each step and its sources above the answer.
+With `ANYSEARCH_API_KEY` (or `WEB_SEARCH=anysearch`) set, the model behind `LLM_BASE_URL` or Ollama can call two tools before it answers: `web_search` and `read_page`, both through [AnySearch](https://www.anysearch.com/docs). The model must support tool calls. The queries and page addresses go to AnySearch. The chat shows the reasoning, each call and its sources above the answer, in the order they happened.
 
 The code is in `src/lib/agent/`. `run.ts` is the agent: it asks the model, runs the tools it calls and asks again, up to three rounds, and sends everything out as Responses events. It does not depend on OpenUI, so it can move to a service of its own when a task outlives one request, such as deep research. To add a tool, write an `AgentTool` and pass it in `chat-handler.ts`.
 

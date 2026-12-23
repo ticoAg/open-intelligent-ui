@@ -105,28 +105,51 @@ strong {
   height: auto;
 }
 
-.chat-reasoning {
+.chat-trace {
   min-width: 0;
   color: #606462;
   font-size: 14px;
   line-height: 1.65;
 }
 
-.chat-reasoning summary {
+.chat-trace > summary {
   cursor: pointer;
   width: fit-content;
   padding: 5px 0;
   font-weight: 500;
 }
 
-.chat-reasoning > div {
+.chat-trace > div {
+  display: grid;
+  gap: 10px;
   margin: 4px 0 8px 5px;
   border-left: 2px solid #d7dcd8;
   padding: 0 14px;
+}
+
+.chat-trace > div > * {
+  min-width: 0;
+}
+
+.chat-thought > summary {
+  cursor: pointer;
+  display: block;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: min(32vh, 18rem);
   overflow-y: auto;
+}
+
+.chat-thought:not([open]) > summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+/* The trace already shows that work is going on. */
+.openui-agent-thread-messages:has(.chat-trace[data-working]) .openui-agent-thread-message-loading {
+  display: none;
 }
 
 /* Eight starters: two rows of four cards instead of one squeezed row. */
