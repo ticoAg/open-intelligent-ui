@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { programs } from "@/app/gallery/programs";
 import { toolPrograms } from "@/app/gallery/tool-programs";
 import { createMinMaxFixer } from "./answer-fixes";
-import { asResponsesEvents } from "./chat-handler";
+import { runAgent } from "./agent/run";
 
 function fix(source: string, size = source.length) {
   const fixer = createMinMaxFixer();
@@ -64,7 +64,7 @@ describe("@Max and @Min fixes", () => {
     }
     let streamed = "";
     let final = "";
-    for await (const event of asResponsesEvents(chunks())) {
+    for await (const event of runAgent(chunks())) {
       if ("delta" in event) streamed += event.delta;
       if ("text" in event) final = event.text as string;
     }

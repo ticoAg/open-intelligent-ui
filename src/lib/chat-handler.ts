@@ -1,11 +1,11 @@
 import { hasAllowedOrigin } from "@/lib/same-origin";
-import { createMinMaxFixer } from "./answer-fixes";
-import { reasoningDelta, reasoningText } from "./reasoning";
+import { runAgent, type AgentTool } from "./agent/run";
+import { createWebTools, webInstructions, webSearchEnabled } from "./agent/web-tools";
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import type { PromptOptions } from "@openuidev/react-lang";
 import OpenAI from "openai";
 import type { ReasoningEffort } from "openai/resources/shared";
-import type { ChatCompletionChunk, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { ResponseInputItem } from "openai/resources/responses/responses";
 
 // Two ways to reach a model, chosen by environment variables:
@@ -21,7 +21,8 @@ import type { ResponseInputItem } from "openai/resources/responses/responses";
 // the same for both. Gateway's correction is not there; only the mistake that
 // answer-fixes.ts describes is corrected.
 //
-// Neither gets an image search tool: SearchImage finds its own photo for its query.
+// On the direct path the main chat can also search the web (agent/). Neither gets
+// an image search tool: SearchImage finds its own photo for its query.
 
 // Low effort answers about five times sooner with the same quality of UI;
 // LLM_REASONING_EFFORT=default sends no effort at all (the model's own default).
@@ -51,7 +52,8 @@ function toInput(messages: unknown): ResponseInputItem[] | null {
     if (role !== "user" && role !== "assistant") return [];
     if (typeof content !== "string" && !Array.isArray(content)) return [];
     const text = typeof content === "string" ? content : content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
-    return [{ role, content: text } as ResponseInputItem];
+    // A step that only called tools has no text; its calls are not part of the history.
+    return text ? [{ role, content: text } as ResponseInputItem] : [];
   });
   return items.length ? items.slice(-MAX_ITEMS) : null;
 }
@@ -73,28 +75,6 @@ function toChatMessages(input: ResponseInputItem[]): ChatCompletionMessageParam[
     const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((p) => (p as { text?: string }).text ?? "").join("") : "";
     return { role, content: text };
   });
-}
-
-/** A Chat Completions stream as the Responses events the browser adapter reads. */
-export async function* asResponsesEvents(stream: AsyncIterable<ChatCompletionChunk>) {
-  const id = `msg_${Date.now()}`;
-  yield { type: "response.output_item.added", item: { id, type: "message", role: "assistant", content: [], status: "in_progress" }, output_index: 0 };
-  let text = "";
-  const fixer = createMinMaxFixer();
-  function* answer(delta: string) {
-    if (!delta) return;
-    text += delta;
-    yield { type: "response.output_text.delta", item_id: id, output_index: 0, content_index: 0, delta };
-  }
-  for await (const chunk of stream) {
-    const part = chunk.choices?.[0]?.delta;
-    const reasoning = reasoningText(part);
-    if (reasoning) yield { type: reasoningDelta, item_id: id, delta: reasoning };
-    if (part?.content) yield* answer(fixer.push(part.content));
-  }
-  yield* answer(fixer.end());
-  yield { type: "response.output_text.done", item_id: id, output_index: 0, content_index: 0, text };
-  yield { type: "response.completed" };
 }
 
 type CloudEvents = AsyncIterable<{ type: string; message?: string; response?: { error?: { message?: string } | null } }>;
@@ -129,8 +109,33 @@ export async function withReasoningSummary(ask: (summary: boolean) => Promise<Cl
   })();
 }
 
+/** Answers through Chat Completions, with the web tools if asked. Rejects if the first request does. */
+async function answerDirectly(api: OpenAI, model: string, instructions: string, conversation: ChatCompletionMessageParam[], webSearch: boolean, signal: AbortSignal) {
+  const userText = conversation.filter((m) => m.role === "user").map((m) => m.content).join("\n");
+  const tools: AgentTool[] = webSearch ? createWebTools(userText) : [];
+  const messages: ChatCompletionMessageParam[] = [{ role: "system", content: instructions + (webSearch ? webInstructions(new Date()) : "") }, ...conversation];
+  const ask = (history: ChatCompletionMessageParam[], mayUseTools: boolean) =>
+    api.chat.completions.create(
+      {
+        model,
+        messages: history,
+        stream: true,
+        // OpenRouter reads reasoning.effort; OpenAI-style servers read reasoning_effort.
+        ...(effort ? { reasoning_effort: effort, reasoning: { effort } } : {}),
+        ...(tools.length
+          ? {
+              tools: tools.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } })),
+              ...(mayUseTools ? {} : { tool_choice: "none" }),
+            }
+          : {}),
+      } as ChatCompletionCreateParamsStreaming,
+      { signal },
+    );
+  return runAgent(await ask(messages, true), tools.length ? { messages, tools, signal, ask } : undefined);
+}
+
 /** A POST handler that answers with the given library spec and prompt options. */
-export function createChatHandler(librarySpec: LibrarySpec, promptOptions: PromptOptions) {
+export function createChatHandler(librarySpec: LibrarySpec, promptOptions: PromptOptions, { webSearch = false } = {}) {
   const backend = direct
     ? {
         kind: "direct" as const,
@@ -205,18 +210,7 @@ export function createChatHandler(librarySpec: LibrarySpec, promptOptions: Promp
                 },
               ),
             )
-          : asResponsesEvents(
-              await api.chat.completions.create(
-                {
-                  model: backend.model,
-                  messages: [{ role: "system", content: backend.instructions }, ...toChatMessages(input)],
-                  stream: true,
-                  // OpenRouter reads reasoning.effort; OpenAI-style servers read reasoning_effort.
-                  ...(effort ? { reasoning_effort: effort, reasoning: { effort } } : {}),
-                } as ChatCompletionCreateParamsStreaming,
-                { signal: req.signal },
-              ),
-            );
+          : await answerDirectly(api, backend.model, backend.instructions, toChatMessages(input), webSearch && webSearchEnabled(), req.signal);
     } catch (err) {
       // Surface upstream failures (bad key, unknown model, server not running) as an HTTP error.
       const e = err as { status?: number; message?: string };

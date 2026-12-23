@@ -54,6 +54,8 @@ Open http://localhost:3000 and try: `I'm in San Francisco for a day, plan a sigh
 | `LLM_API_KEY` | With `LLM_BASE_URL` | That API's key. |
 | `LLM_MODEL` | With `LLM_BASE_URL` | The model id it serves, e.g. `openai/gpt-6.1-sol` on OpenRouter. |
 | `LLM_REASONING_EFFORT` | No | Reasoning effort for both paths. Defaults to `low` (about five times faster to the first line of UI on gpt-6.1-sol, same quality); `default` sends none. |
+| `ANYSEARCH_API_KEY` | No | Lets the main chat search the web, with `LLM_BASE_URL` or Ollama; see [Web search](#web-search). |
+| `WEB_SEARCH` | No | `anysearch` turns web search on without a key (20 calls a day). |
 | `MODEL_PROVIDER` | No | Set to `ollama` to run a local model instead of Gateway; see [Run with a local model](#run-with-a-local-model-ollama). |
 | `OLLAMA_MODEL` | No | The Ollama model to use. Defaults to `qwen3.8:27b`. |
 | `OLLAMA_BASE_URL` | No | Ollama's OpenAI-compatible endpoint. Defaults to `http://localhost:11434/v1`. |
@@ -71,6 +73,14 @@ LLM_MODEL=openai/gpt-6.1-sol
 `/api/chat` then builds the full OpenUI 1.0 system prompt on the server, from the same library spec and prompt options (`generateSystemPrompt`), streams Chat Completions and relays the text as Responses events, so the browser is unchanged. The Ollama variables below are shortcuts for the same path. Cloud's correction step is not there. The server corrects one common mistake itself, `@Max(a, b)` or `@Min(a, b)` where the function takes a list (see `src/lib/answer-fixes.ts`); the rest is rendered as written.
 
 When a provider streams reasoning text or a reasoning summary, the chat, chess and Clash pages show it as plain text in a collapsible panel. The panel closes when the answer starts. This text stays in memory for the current conversation view. It is excluded from saved messages and follow-up requests. Providers that send only an answer show no panel. On OpenUI Cloud the app asks for a reasoning summary, and asks again without one if the model refuses it.
+
+## Web search
+
+With `ANYSEARCH_API_KEY` (or `WEB_SEARCH=anysearch`) set, the model behind `LLM_BASE_URL` or Ollama can call two tools before it answers: `web_search` and `read_page`, both through [AnySearch](https://www.anysearch.com/docs). The model must support tool calls. The queries and page addresses go to AnySearch. The chat shows each step and its sources above the answer.
+
+The code is in `src/lib/agent/`. `run.ts` is the agent: it asks the model, runs the tools it calls and asks again, up to three rounds, and sends everything out as Responses events. It does not depend on OpenUI, so it can move to a service of its own when a task outlives one request, such as deep research. To add a tool, write an `AgentTool` and pass it in `chat-handler.ts`.
+
+`read_page` opens only addresses from the current search results or from the user's own messages, so text on a page cannot make the model send the conversation somewhere else.
 
 ## Run with a local model (Ollama)
 

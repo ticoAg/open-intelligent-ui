@@ -45,7 +45,8 @@ function notesFor(message: UserMessage) {
 function QuestionWithReasoning({ message }: { message: UserMessage }) {
   const store = notesFor(message);
   const text = useSyncExternalStore(store.subscribe, store.read, store.read);
-  const thinking = useThread((s) => s.isRunning && s.messages.at(-1) === message);
+  // Tool calls and their results follow the question too; only answer text ends the thinking.
+  const thinking = useThread((s) => s.isRunning && !s.messages.slice(s.messages.lastIndexOf(message) + 1).some((m) => m.role === "user" || (m.role === "assistant" && m.content)));
   const body = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {

@@ -2,7 +2,7 @@
 import "@/lib/devtools";
 import "@openuidev/react-ui/styles/index.css";
 
-import { AgentInterface } from "@openuidev/react-ui";
+import { AgentInterface, ToolLabelsProvider } from "@openuidev/react-ui";
 import { chatInterface } from "@/lib/chat-interface";
 import type { ActionEvent } from "@openuidev/react-lang";
 import { ChartColumn, ChefHat, Dog, Drum, Hammer, MapPinned, Plane, UtensilsCrossed } from "lucide-react";
@@ -37,6 +37,8 @@ const starters = [
   { displayText: "Jam in a drum lab", prompt: "Make a drum lab I can play: a 16-step sequencer with tempo, swing and a few performance pads", icon: <Drum size={16} /> },
 ];
 
+const toolLabels = { read_page: { running: "Reading a page", done: "Read a page", failed: "Couldn't read the page" } };
+
 const chat = chatInterface("/api/chat", library);
 
 // Threads and messages persist in localStorage (created once, on the client).
@@ -52,27 +54,29 @@ export default function Home() {
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
   return (
     <ThemeProvider mode="light">
-      <div className="chat-shell">
-        <AgentInterface
-          {...chat}
-          storage={storage}
-          componentLibrary={library}
-          onAction={onAction}
-          agentName="OpenUI"
-          logoUrl={withBase("/shiro-face.svg")}
-          theme={{ mode: "light" }}
-          starters={starters}
-        >
-          <AgentInterface.ThreadHeader showChatTitle={false} />
-          <AgentInterface.Welcome
-            image={<img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />}
-            title="What can I help with?"
-            starterVariant="card"
-            glowAnimation
-          />
-          <SaveMessages />
-        </AgentInterface>
-      </div>
+      <ToolLabelsProvider labels={toolLabels}>
+        <div className="chat-shell">
+          <AgentInterface
+            {...chat}
+            storage={storage}
+            componentLibrary={library}
+            onAction={onAction}
+            agentName="OpenUI"
+            logoUrl={withBase("/shiro-face.svg")}
+            theme={{ mode: "light" }}
+            starters={starters}
+          >
+            <AgentInterface.ThreadHeader showChatTitle={false} />
+            <AgentInterface.Welcome
+              image={<img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />}
+              title="What can I help with?"
+              starterVariant="card"
+              glowAnimation
+            />
+            <SaveMessages />
+          </AgentInterface>
+        </div>
+      </ToolLabelsProvider>
     </ThemeProvider>
   );
 }
