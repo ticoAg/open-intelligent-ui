@@ -27,8 +27,8 @@ export const embedded = typeof window !== "undefined" && window.parent !== windo
  * Sites that may hold the chat. A host can speak for the user and pays with this
  * deployment's model credit, so only the chat's own origin may unless listed.
  */
-export function mayEmbed(origin: string, own: string, list = process.env.NEXT_PUBLIC_EMBED_ORIGINS ?? "") {
-  const listed = list.split(",").map((entry) => entry.trim().replace(/\/+$/, ""));
+export function mayEmbed(origin: string, own: string, list: readonly string[] = []) {
+  const listed = list.map((entry) => entry.trim().replace(/\/+$/, ""));
   return origin === own || listed.includes("*") || (origin !== "null" && listed.includes(origin));
 }
 
@@ -66,7 +66,7 @@ const asked = new Map<number, { resolve(token: string | null): void; reject(erro
 let lastId = 0;
 
 /** Tells the host the chat is up, and passes on what the host says for the user. */
-export function connectHost(say: (text: string) => void): (() => void) | undefined {
+export function connectHost(say: (text: string) => void, origins?: readonly string[]): (() => void) | undefined {
   if (!embedded) return;
   function onPort({ data }: MessageEvent<FromHost>) {
     if (data.type === "say") say(data.text);
@@ -80,7 +80,7 @@ export function connectHost(say: (text: string) => void): (() => void) | undefin
   }
   function onWindow({ source, origin, data, ports }: MessageEvent) {
     if (source !== window.parent || data?.type !== "oiu:init" || data.version !== VERSION || !ports[0]) return;
-    if (!mayEmbed(origin, window.location.origin)) {
+    if (!mayEmbed(origin, window.location.origin, origins)) {
       window.parent.postMessage({ type: "oiu:refused" }, origin === "null" ? "*" : origin);
       return;
     }

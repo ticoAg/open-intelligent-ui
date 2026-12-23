@@ -1,16 +1,10 @@
-import { z } from "zod/v4";
+import { docParameters } from "../doc-parameters";
 import { readDoc, SAVE_DOC, type DocContent, type SharedDoc } from "../shared-doc";
 import type { AgentTool } from "./run";
 
 // save_doc for this example backend, which keeps nothing: the browser sends the
 // document with each question and saves the one that comes back. A backend with
 // its own store loads it by threadId instead, and saves it in run().
-
-/** The tool's arguments, which are the document itself. */
-export function docParameters({ schema }: DocContent): Record<string, unknown> {
-  const { $schema: _, ...parameters } = z.toJSONSchema(schema, { io: "input" });
-  return parameters;
-}
 
 /** The document a request brought, or the app's initial one. */
 export function docIn(sent: unknown, { schema, initial }: DocContent): SharedDoc {

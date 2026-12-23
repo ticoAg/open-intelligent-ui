@@ -1,19 +1,10 @@
 import type { Message, UserMessage } from "@openuidev/react-ui";
-import { buildMessage, parseMessage } from "@openuidev/lang-core";
+import { parseMessage } from "@openuidev/lang-core";
 import { withoutPreviews } from "./answer-preview";
+import { replyContent, type IncomingMessage } from "./reply-content";
 
 // Messages that no question asked for: a person who takes over from the model,
 // or a notice from the application. They arrive on their own stream.
-
-export type Sender = { name: string; /** http(s) URL */ avatar?: string };
-export type IncomingMessage = {
-  /** The same id as in the thread's history, so that it shows once. */
-  id: string;
-  content: string;
-  /** text is Markdown and the default; openui is OpenUI Lang. */
-  format?: "text" | "openui";
-  sender: Sender;
-};
 
 /** "changed": something else happened, or messages may have been missed; the history is loaded again. */
 export type ReplyEvent = IncomingMessage | "changed";
@@ -25,10 +16,6 @@ export type Subscribe = (threadId: string, on: (event: ReplyEvent) => void) => (
 // chat a reply is a message of its own, a user message with this name; on the
 // wire it is an assistant message whose content says who sent it.
 const REPLY = "reply";
-
-/** The content of a reply as backends store and send it, with its sender. */
-export const replyContent = ({ content, format = "text", sender }: Omit<IncomingMessage, "id">) =>
-  buildMessage({ content, attributes: { sender: sender.name, ...(sender.avatar ? { avatar: sender.avatar } : {}), format } });
 
 export const toReply = (message: IncomingMessage): UserMessage => ({ id: message.id, role: "user", name: REPLY, content: replyContent(message) });
 export const isReply = (message: Message) => message.role === "user" && message.name === REPLY;

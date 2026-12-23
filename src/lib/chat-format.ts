@@ -14,7 +14,18 @@ export interface ChatFormat {
 
 /** The OpenAI Responses API: input items in, Responses events as SSE out. */
 export const openAIResponses: ChatFormat = {
-  messages: openAIConversationMessageFormat,
+  messages: {
+    toApi: (messages) => openAIConversationMessageFormat.toApi(messages),
+    // The API takes a text as a string too, and that is how toApi sends it: a server may store it so.
+    fromApi: (items) =>
+      openAIConversationMessageFormat.fromApi(
+        (items as { type?: string; role?: string; content?: unknown }[]).map((item) =>
+          typeof item.content === "string"
+            ? { ...item, type: "message", content: [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }] }
+            : item,
+        ),
+      ),
+  },
   stream: withReasoning(openAIResponsesAdapter()),
 };
 

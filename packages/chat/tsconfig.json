@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "paths": {
+      "@/*": [
+        "../../src/*"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "tsdown.config.ts",
+    "../../src/lib/components/lucide-dynamic.d.ts",
+    "../../next-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

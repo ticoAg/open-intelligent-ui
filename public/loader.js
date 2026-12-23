@@ -155,7 +155,7 @@
     function onMessage({ source, origin, data }) {
       if (!frame || source !== frame.contentWindow || origin !== base.origin) return;
       if (data?.type === "oiu:refused") {
-        return fail(`${base.origin} does not accept ${location.origin}. Add it to NEXT_PUBLIC_EMBED_ORIGINS and build the chat again.`);
+        return fail(`${base.origin} does not accept ${location.origin}. Add it to the app's embedOrigins and build the chat again.`);
       }
       if (data?.type !== "oiu:ready") return;
       if (data.version !== VERSION) return fail(`loader.js is version ${VERSION} but the chat is version ${data.version}. Clear the cached loader.js.`);
