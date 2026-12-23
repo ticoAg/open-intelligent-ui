@@ -87,6 +87,14 @@ strong {
   /* layout containment makes .chat-shell the containing block for position: fixed descendants
      (the expanded map), so they fill the shell rather than the window. */
   contain: layout;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* iOS zooms the page into any smaller field when it gets focus. */
+@media (pointer: coarse) {
+  .chat-shell :is(input, textarea, select) {
+    font-size: 16px !important;
+  }
 }
 
 /* react-ui sizes the agent container and its last-message anchor to the viewport (100dvh);
@@ -107,7 +115,7 @@ strong {
 
 .chat-trace {
   min-width: 0;
-  color: #606462;
+  color: var(--openui-text-neutral-secondary, #606462);
   font-size: 14px;
   line-height: 1.65;
 }
@@ -123,7 +131,7 @@ strong {
   display: grid;
   gap: 10px;
   margin: 4px 0 8px 5px;
-  border-left: 2px solid #d7dcd8;
+  border-left: 2px solid color-mix(in srgb, currentColor 25%, transparent);
   padding: 0 14px;
 }
 

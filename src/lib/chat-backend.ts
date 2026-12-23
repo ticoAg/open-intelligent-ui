@@ -1,5 +1,6 @@
 import { fetchLLM, type ChatLLM, type ChatStorage, type Message } from "@openuidev/react-ui";
 import type { ChatFormat } from "./chat-format";
+import { hostFetch } from "./host";
 import type { MediaSource } from "./media";
 
 /** Where threads are kept. saveMessages is for a store the server does not fill itself. */
@@ -21,6 +22,7 @@ export type HttpBackendOptions = Omit<ChatBackend, "llm"> & {
   headers?: Record<string, string>;
 };
 
+/** Embedded, requests also carry the host page's token. Give restStorage the same `fetch: hostFetch`. */
 export function httpBackend({ url, format, headers, ...rest }: HttpBackendOptions): ChatBackend {
-  return { ...rest, llm: fetchLLM({ url, headers, streamAdapter: format.stream, messageFormat: format.messages }) };
+  return { ...rest, llm: fetchLLM({ url, headers, fetch: hostFetch, streamAdapter: format.stream, messageFormat: format.messages }) };
 }

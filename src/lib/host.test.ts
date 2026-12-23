@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mayEmbed } from "./host";
+import { signedFetch } from "./signed-fetch";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("sites that may embed the chat", () => {
+  const chat = "https://chat.example.com";
+  it.each([
+    [chat, "", true],
+    ["https://shop.example.com", "", false],
+    ["https://shop.example.com", "https://blog.example.com, https://shop.example.com/", true],
+    ["https://shop.example.com.evil.com", "https://shop.example.com", false],
+    ["http://shop.example.com", "https://shop.example.com", false],
+    ["https://anyone.com", "*", true],
+    ["null", "null", false], // a sandboxed page or a file
+  ])("%s with the list %j: %s", (origin, list, allowed) => {
+    expect(mayEmbed(origin, chat, list)).toBe(allowed);
+  });
+});
+
+describe("requests with the host's token", () => {
+  /** A server that takes only the given token, and a host that hands out these in turn. */
+  function setup(accepted: string, ...tokens: (string | null | Error)[]) {
+    const seen: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      const sent = new Headers(init.headers).get("authorization");
+      seen.push(sent);
+      return new Response(String(init.body), { status: sent === `Bearer ${accepted}` ? 200 : 401 });
+    });
+    const ask = vi.fn(async () => {
+      const token = tokens.shift() ?? null;
+      if (token instanceof Error) throw token;
+      return token;
+    });
+    return { seen, ask, send: signedFetch(ask) };
+  }
+  const post = { method: "POST", body: "hi", headers: { "x-app": "1" } };
+
+  it("asks once and keeps the token", async () => {
+    const { ask, send, seen } = setup("a", "a");
+    await Promise.all([send("/chat", post), send("/chat", post)]);
+    expect((await send("/chat", post)).status).toBe(200);
+    expect([ask.mock.calls.length, seen]).toEqual([1, ["Bearer a", "Bearer a", "Bearer a"]]);
+  });
+
+  it("renews an expired token once for all requests, and sends them again", async () => {
+    const { ask, send } = setup("new", "old", "new");
+    const responses = await Promise.all([send("/a", post), send("/b", post)]);
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(await responses[0].text()).toBe("hi");
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the 401 back when a new token does not help", async () => {
+    const { ask, send } = setup("never", "old", "new");
+    expect((await send("/a", post)).status).toBe(401);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends no header without a token, and does not retry", async () => {
+    const { seen, send } = setup("a", null);
+    expect((await send("/a", post)).status).toBe(401);
+    expect(seen).toEqual([null]);
+  });
+
+  it("asks again after the host failed", async () => {
+    const { send } = setup("a", new Error("offline"), "a");
+    await expect(send("/a", post)).rejects.toThrow("offline");
+    expect((await send("/a", post)).status).toBe(200);
+  });
+});

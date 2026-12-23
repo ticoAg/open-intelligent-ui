@@ -1,5 +1,5 @@
 import { ChartColumn, ChefHat, Dog, Drum, Hammer, MapPinned, Plane, UtensilsCrossed } from "lucide-react";
-import { withBase } from "@/lib/base-path";
+import { apiUrl } from "@/lib/base-path";
 import { defineApp } from "@/lib/chat-app";
 import { httpBackend } from "@/lib/chat-backend";
 import { openAIResponses } from "@/lib/chat-format";
@@ -11,7 +11,7 @@ export const chat = defineApp({
   name: "OpenUI",
   welcome: "What can I help with?",
   library,
-  backend: httpBackend({ url: withBase("/api/chat"), format: openAIResponses, media: siteMedia }),
+  backend: httpBackend({ url: apiUrl("/api/chat"), format: openAIResponses, media: siteMedia }),
   // The examples OpenUI uses across its marketing: the homepage showcase (KALLAX, Kyoto),
   // the README video (San Francisco) and the Intelligent UI blog posts (the rest).
   starters: [

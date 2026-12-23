@@ -1,0 +1,256 @@
+// Puts the chat on any web page: no build step, no framework. See "Embed the chat" in the README.
+// The page downloads only this file until someone opens the chat, which runs in an iframe.
+(() => {
+  "use strict";
+  if (window.OIU) return;
+
+  const script = document.currentScript;
+  const base = new URL(".", script.src);
+  const VERSION = 1; // of the messages below; src/lib/host.ts has the other side
+  const ANSWER_IN = 5000; // after the chat page has loaded
+  const LOAD_IN = 30000;
+  const PHONE = matchMedia("(max-width: 480px), (max-height: 480px)");
+
+  const css = `
+    :host { all: initial; }
+    .frame { display: block; width: 100%; height: 100%; border: 0; opacity: 0; color-scheme: light; }
+    .ready .frame { opacity: 1; }
+    .panel { position: relative; width: 100%; height: 100%; overflow: hidden; background: #fff; }
+    .dark { background: #161616; }
+    .panel:not(.ready)::before {
+      content: ""; position: absolute; inset: calc(50% - 12px); width: 24px; height: 24px; box-sizing: border-box;
+      border: 2px solid rgb(128 128 128 / 30%); border-top-color: rgb(128 128 128); border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(1turn); } }
+    .widget .panel, .button { position: fixed; z-index: 2147483000; }
+    .widget .panel {
+      right: max(20px, env(safe-area-inset-right)); bottom: calc(var(--oiu-bottom, 20px) + 72px);
+      width: 400px; height: min(680px, calc(100vh - var(--oiu-bottom, 20px) - 92px));
+      border-radius: 16px; box-shadow: 0 8px 40px rgb(0 0 0 / 18%), 0 0 0 1px rgb(0 0 0 / 6%);
+    }
+    .button {
+      right: max(20px, env(safe-area-inset-right)); bottom: var(--oiu-bottom, 20px); width: 56px; height: 56px; padding: 0;
+      display: grid; place-items: center; border: 0; border-radius: 50%; cursor: pointer;
+      background: var(--oiu-color, #111); color: var(--oiu-icon-color, #fff); box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+    }
+    .button:focus-visible { outline: 3px solid var(--oiu-color, #111); outline-offset: 3px; }
+    .button svg { grid-area: 1 / 1; width: 26px; height: 26px; }
+    .button[aria-expanded="true"] svg:first-child, .button[aria-expanded="false"] svg:last-child { visibility: hidden; }
+    [hidden] { display: none !important; }
+    @media (max-width: 480px), (max-height: 480px) {
+      .widget .panel {
+        inset: 0 0 auto; width: 100%; height: 100%; border-radius: 0; box-shadow: none; box-sizing: border-box;
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      .button[aria-expanded="true"] { display: none; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .frame { transition: opacity 0.15s; }
+      .widget .panel { animation: rise 0.18s ease-out; }
+      @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+    }`;
+
+  function addStyle(root) {
+    try {
+      const sheet = new CSSStyleSheet(); // allowed by a host's style-src, unlike a <style>
+      sheet.replaceSync(css);
+      root.adoptedStyleSheets = [sheet];
+    } catch {
+      root.append(Object.assign(document.createElement("style"), { textContent: css }));
+    }
+  }
+
+  const icon = (path) =>
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+
+  /**
+   * app: the page to open, e.g. "chess"; the main chat when left out.
+   * target: an element (or selector) the chat fills; a button in the corner when left out.
+   * getToken: returns, or resolves to, the token sent with every request; called again when the server answers 401.
+   * theme: "light" (default) or "dark".
+   * onEvent(name, data): "open", "close", "error" (a reason) and "action" (what an answer asked the page to do:
+   * the model wrote it, so check it like any other input).
+   */
+  function mount({ app = "", target, getToken, theme = "light", onEvent = () => {} } = {}) {
+    if (!/^[\w-]*$/.test(app)) throw new Error(`OIU: "${app}" is not an app name`);
+    const parent = typeof target === "string" ? document.querySelector(target) : target;
+    if (target !== undefined && !parent) throw new Error(`OIU: no element matches ${target}`);
+    const widget = !parent;
+
+    const host = document.createElement("div");
+    // Inline, so that the page's own rules for div do not apply.
+    host.style.cssText = `all:initial;display:block;${widget ? "" : "width:100%;height:100%"}`;
+    const root = host.attachShadow({ mode: "open" });
+    addStyle(root);
+    const box = document.createElement("div");
+    box.className = widget ? "widget" : "";
+    if (!widget) box.style.height = "100%";
+    const panel = document.createElement("div");
+    panel.className = `panel${theme === "dark" ? " dark" : ""}`;
+    panel.hidden = widget;
+    box.append(panel);
+    root.append(box);
+
+    let button;
+    if (widget) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "button";
+      button.innerHTML = icon("M21 12a8 8 0 0 1-8 8H4l2-3.5A8 8 0 1 1 21 12Z") + icon("M18 6 6 18M6 6l12 12");
+      button.addEventListener("click", () => (panel.hidden ? open() : close()));
+      box.append(button);
+    }
+
+    let frame;
+    let port;
+    let timer;
+    let removed = false;
+    const waiting = []; // messages from before the chat was connected
+
+    const closable = () => widget && PHONE.matches;
+    const send = (message) => (panel.classList.contains("ready") ? port.postMessage(message) : waiting.push(message));
+
+    function fail(reason) {
+      if (removed) return;
+      console.error(`OIU: ${reason}`);
+      remove();
+      onEvent("error", reason);
+    }
+
+    async function receive({ data }) {
+      if (data.type === "hello") {
+        clearTimeout(timer);
+        panel.classList.add("ready");
+        for (const message of waiting.splice(0)) port.postMessage(message);
+      }
+      if (data.type === "close" && widget) close();
+      if (data.type === "action") onEvent("action", data.action);
+      if (data.type === "token") {
+        const from = port;
+        try {
+          from.postMessage({ type: "token", id: data.id, token: (await getToken?.()) ?? null });
+        } catch (error) {
+          console.error("OIU: getToken failed", error);
+          from.postMessage({ type: "token", id: data.id, failed: true });
+        }
+      }
+    }
+
+    // The chat says "ready" to whoever framed it; only this page's frame, on the
+    // loader's own origin, gets a private channel in return.
+    function onMessage({ source, origin, data }) {
+      if (!frame || source !== frame.contentWindow || origin !== base.origin) return;
+      if (data?.type === "oiu:refused") {
+        return fail(`${base.origin} does not accept ${location.origin}. Add it to NEXT_PUBLIC_EMBED_ORIGINS and build the chat again.`);
+      }
+      if (data?.type !== "oiu:ready") return;
+      if (data.version !== VERSION) return fail(`loader.js is version ${VERSION} but the chat is version ${data.version}. Clear the cached loader.js.`);
+      const channel = new MessageChannel();
+      port?.close();
+      port = channel.port1;
+      port.onmessage = receive;
+      frame.contentWindow.postMessage({ type: "oiu:init", version: VERSION, theme, closable: closable() }, base.origin, [channel.port2]);
+    }
+
+    function load() {
+      if (frame) return;
+      frame = document.createElement("iframe");
+      frame.className = "frame";
+      frame.title = "Chat";
+      frame.allow = "clipboard-write; fullscreen";
+      frame.src = new URL(`${app}?embed`, base).href;
+      const noAnswer = () => fail(`the chat at ${frame.src} did not answer.`);
+      timer = setTimeout(noAnswer, LOAD_IN);
+      frame.addEventListener("load", () => {
+        if (panel.classList.contains("ready")) return;
+        clearTimeout(timer);
+        timer = setTimeout(noAnswer, ANSWER_IN);
+      });
+      panel.append(frame);
+    }
+
+    // On a phone the panel covers the page: hold the page still, and keep the
+    // composer above the keyboard, which shrinks only the visual viewport.
+    let pageOverflow = null;
+    function fit() {
+      const covers = closable() && !panel.hidden;
+      const { style } = document.documentElement;
+      if (covers && pageOverflow === null) {
+        pageOverflow = style.overflow;
+        style.overflow = "hidden";
+      } else if (!covers && pageOverflow !== null) {
+        style.overflow = pageOverflow;
+        pageOverflow = null;
+      }
+      const view = covers ? window.visualViewport : null;
+      panel.style.height = view ? `${view.height}px` : "";
+      panel.style.top = view ? `${view.offsetTop}px` : "";
+    }
+    function onResize() {
+      fit();
+      if (frame) send({ type: "closable", value: closable() });
+    }
+
+    function open() {
+      if (removed || !widget || !panel.hidden) return;
+      load();
+      panel.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      button.setAttribute("aria-label", "Close chat");
+      fit();
+      frame.focus();
+      onEvent("open");
+    }
+    function close() {
+      if (!widget || panel.hidden) return;
+      panel.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-label", "Open chat");
+      fit();
+      button.focus();
+      onEvent("close");
+    }
+    function remove() {
+      if (removed) return;
+      removed = true;
+      clearTimeout(timer);
+      panel.hidden = true;
+      if (widget) fit();
+      port?.close();
+      removeEventListener("message", onMessage);
+      PHONE.removeEventListener("change", onResize);
+      window.visualViewport?.removeEventListener("resize", fit);
+      window.visualViewport?.removeEventListener("scroll", fit);
+      host.remove();
+    }
+
+    addEventListener("message", onMessage);
+    if (widget) {
+      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-label", "Open chat");
+      PHONE.addEventListener("change", onResize);
+      window.visualViewport?.addEventListener("resize", fit);
+      window.visualViewport?.addEventListener("scroll", fit);
+      const add = () => removed || document.body.append(host);
+      if (document.body) add();
+      else addEventListener("DOMContentLoaded", add, { once: true });
+    } else {
+      parent.append(host);
+      load();
+    }
+
+    return {
+      open,
+      close,
+      remove,
+      /** Sends text as the user's message, opening the chat if needed. */
+      say(text) {
+        open();
+        send({ type: "say", text: String(text) });
+      },
+    };
+  }
+
+  window.OIU = { mount };
+  if (script.dataset.app !== undefined) mount({ app: script.dataset.app });
+})();
