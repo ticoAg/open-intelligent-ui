@@ -244,3 +244,72 @@ strong {
     display: none !important;
   }
 }
+
+/* A person's reply among the model's answers. */
+.chat-reply {
+  display: flex;
+  gap: 10px;
+  max-width: 100%;
+}
+
+.chat-reply > :is(img, span) {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.chat-reply > span {
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--openui-foreground);
+  background: var(--openui-text-neutral-primary);
+}
+
+.chat-reply > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-reply b {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  line-height: 28px;
+  color: var(--openui-text-neutral-secondary);
+}
+
+/* The room kept under the last message for the answer would push the user's question out of view. */
+.chat-shell .openui-agent-thread-scroll-area--user-message-anchor .openui-agent-thread-messages > .chat-reply:last-child {
+  min-height: 0;
+}
+
+/* Read-only: one conversation, with nothing to write in or switch with. */
+.chat-shell[data-readonly] :is(
+  .openui-agent-sidebar-container, .openui-agent-sidebar-resize-edge, .openui-agent-composer-slot, .openui-agent-conversation-starter,
+  .openui-agent-mobile-header > button, .openui-agent-mobile-header-new-chat
+) {
+  display: none;
+}
+
+/* react-ui fixes these two words of its sidebar; the app's texts take their place. */
+.chat-shell :is(.openui-agent-new-chat-button__label, .openui-agent-thread-list-group) {
+  position: relative;
+  visibility: hidden;
+}
+
+.chat-shell :is(.openui-agent-new-chat-button__label, .openui-agent-thread-list-group)::after {
+  content: var(--text-new-chat);
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  text-align: start;
+  white-space: nowrap;
+  visibility: visible;
+}
+
+.chat-shell .openui-agent-thread-list-group::after {
+  content: var(--text-threads);
+}

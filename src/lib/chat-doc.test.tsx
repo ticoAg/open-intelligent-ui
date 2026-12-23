@@ -6,8 +6,9 @@ import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
+import { actionMessage, answerMessage } from "./chat-answer";
 import type { BackendLLM } from "./chat-backend";
-import { actionMessage, docAnswer, DocPane, docSessions, withDocument } from "./chat-doc";
+import { DocPane, docSessions, withDocument } from "./chat-doc";
 import type { DocStore, SharedDoc } from "./shared-doc";
 import { documentFunctions } from "./shared-doc-functions";
 
@@ -35,7 +36,7 @@ $mine = 1`;
     messages = saved;
     const sessions = docSessions(content, store);
     const document = { ...content, name: "Counter", icon: null, view: ({ data }: { data: { n: number } }) => <output>{data.n}</output> } as never;
-    const AssistantMessage = docAnswer({ document, sessions, library, onAction: () => {} });
+    const AssistantMessage = answerMessage({ sessions, library });
     const llm: ChatLLM = { send: vi.fn(), streamProtocol: { async *parse() {} } };
     const threads = [{ id: "t", title: "T", createdAt: "2026-01-01" }];
     const thread = {

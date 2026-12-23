@@ -141,7 +141,7 @@ export const support = defineApp({
 });
 ```
 
-The URL receives `POST { threadId, runId, messages }`, where `messages` is a Responses API `input` list, and answers with the Responses stream as SSE (`data: {...}` lines). Keep the model key and the system prompt there; `npm run generate` and `npm run prompt` write the library spec and prompt a server needs. `httpBackend` also takes `headers`, `storage` (threads stay in the browser without it) and `media` (photos and street routes; pass `siteMedia` for this site's).
+The URL receives `POST { threadId, runId, messages, context }`, where `messages` is a Responses API `input` list, and answers with the Responses stream as SSE (`data: {...}` lines). Keep the model key and the system prompt there; `npm run generate` and `npm run prompt` write the library spec and prompt a server needs. `httpBackend` also takes `headers`, `storage` (threads stay in the browser without it) and `media` (photos and street routes; pass `siteMedia` for this site's).
 
 A `ChatFormat` in `src/lib/chat-format.ts` is one protocol: how the conversation is sent, and how the stream becomes [AG-UI](https://docs.ag-ui.com) events. Streaming previews, the reasoning trace, saved threads and components work on those events, so a new format is one object passed as `format`.
 
@@ -158,7 +158,7 @@ export const trip = defineApp({
     initial: { title: "", days: [] },
     name: "Itinerary",
     icon: <Map size="1em" />,
-    view: TripPane, // a React component that gets { data, change }
+    view: TripPane, // a React component that gets { data, change, readOnly }
   },
 });
 ```
@@ -172,6 +172,41 @@ The server's part:
 - **Storage** is `docs` on the backend, and the browser's localStorage without it. `restDocs({ baseUrl, fetch: hostFetch })` uses two routes: `GET {baseUrl}/{threadId}/doc` (404 when there is none) and `PUT` with `{ data, baseRev }`. Save only if `baseRev` is still the latest; otherwise answer 409 with the latest document. The page then shows that one, and undo brings the user's back. `save_doc` must save to the same store under the same rule.
 
 `src/lib/agent/doc-tool.ts` is the example, for a server that stores nothing.
+
+### Replies from people
+
+A person can take over from the model, in Chatwoot for example, and their messages appear in the chat with their name and picture. Name the address where a thread's messages arrive:
+
+```tsx
+backend: httpBackend({
+  url: "https://api.example.com/chat",
+  format: openAIResponses,
+  events: (threadId) => `https://api.example.com/threads/${threadId}/events`,
+  storage: restStorage({ baseUrl: "https://api.example.com/threads", messageFormat: openAIResponses.messages, fetch: hostFetch }),
+}),
+```
+
+It is a stream of server-sent events:
+
+```
+id: 42
+data: {"id":"msg_42","content":"It is **on its way**.","format":"text","sender":{"name":"Mei","avatar":"https://example.com/mei.png"}}
+
+event: changed
+data: {}
+```
+
+- **Messages.** `format` is `text` (Markdown, the default) or `openui`. `id` is the one the message has in the thread's history. A message that comes during an answer shows after it.
+- **`changed`** makes the chat load the thread's history again, after something other than a reply happened in it.
+- **While a person has the conversation,** answer the chat's `POST` with status 204: the question is taken and no answer follows.
+- **Connection.** Send a comment line (`: ping`) at least once a minute. When the stream ends or goes silent the chat connects again, with the last `id` as `Last-Event-ID`, and loads the history for what it missed. Status 204 or a 4xx other than 408 and 429 ends it for good.
+- **History.** Store a reply as an assistant message with the content that `replyContent({ content, format, sender })` from `src/lib/replies.ts` returns. The chat sends replies to the model in the same form, so the model sees who said what.
+
+With another transport, give the backend a `subscribe(threadId, on)` of your own, which returns the function that ends it.
+
+### Your own words
+
+`texts` replaces the chat's own words; `chineseTexts` in `src/lib/chat-texts.ts` is a full set. The menus and dialogs for renaming and deleting a chat, the "Something went wrong" title and labels for screen readers come from OpenUI's chat shell, which has no setting for them yet.
 
 ### Roadmap
 
@@ -200,9 +235,12 @@ To fill an element instead, or to talk to the chat, mount it yourself:
     target: "#chat",         // leave out for the button
     theme: "light",          // or "dark"
     getToken: () => fetch("/chat-token").then((r) => r.text()),
-    onEvent(name, data) {},  // open, close, error, doc, action
+    thread: "thread_1",      // open this conversation
+    readOnly: false,         // true: only to look at
+    onEvent(name, data) {},  // open, close, error, doc, action, message
   });
   chat.say("Teach me the Italian Game"); // also open(), close(), remove()
+  chat.setContext({ page: "Openings" }); // what the user is looking at
 </script>
 ```
 
@@ -210,12 +248,35 @@ To fill an element instead, or to talk to the chat, mount it yourself:
 - **Token.** Requests to the backend carry what `getToken` returns as `Authorization: Bearer`. After a 401 it is called again and the request repeated once.
 - **Actions.** An action in the component library that the chat does not handle itself reaches the page as `onEvent("action", { name, params })`. The model wrote the parameters, so check them.
 - **Document.** `onEvent("doc", { threadId, rev })` says that an app's [shared document](#shared-documents) was loaded or saved.
+- **Context.** What `setContext` was last given goes to the backend with each question, as `context: [{ description, value }]` with the value as JSON.
+- **Replies.** `onEvent("message", { threadId, id })` says that a [person replied](#replies-from-people). While the chat is closed, its button gets a red dot. The chat receives replies from the first time it is opened.
+- **Read-only.** `readOnly` shows one `thread` with nothing to write in or change, e.g. in a Chatwoot dashboard app for the agent. The page only hides the controls: the token you give it must not allow writing either.
 - **Look.** On a phone the chat covers the screen. Set `--oiu-color`, `--oiu-icon-color` and `--oiu-bottom` on the page to change the button.
-- **H5.** Open the app's address directly, e.g. `https://chat.example.com/chess`.
+- **H5.** Open the app's address directly, e.g. `https://chat.example.com/chess`. `?thread=<id>` opens a conversation, and `&readonly` shows it read-only.
 - **When it fails.** If the chat does not answer within 5 seconds of loading, the button or frame is removed; the reason is in the browser console and in `onEvent("error", reason)`.
 - **Saved chats.** Browsers keep an embedded page's storage apart for each host site, and Safari may clear it. Give the backend a `storage` if conversations must last.
 
 `examples/embed.html` is a page to try it with.
+
+### In an app's WebView
+
+An app or a mini program opens the same address as H5, and has the user sign in with a code that works once:
+
+1. The app asks its own server for a code and opens `https://chat.example.com/chess?thread=<id>&code=<code>`.
+2. The chat takes the code out of the address and sends it to your server: `POST { code }`, which answers `{ token }`. Every request then carries the token as `Authorization: Bearer`.
+3. After a reload, or when a request gets a 401, the same `POST` comes without a code. Set an HttpOnly cookie the first time and go by it.
+
+```tsx
+const send = sessionFetch("https://api.example.com/session"); // src/lib/session.ts
+
+backend: httpBackend({ url: "https://api.example.com/chat", format: openAIResponses, fetch: send }),
+```
+
+Give `restStorage` and `restDocs` the same `fetch`. Embedded in a web page, `sessionFetch` uses the page's `getToken` instead. The server must allow the chat's origin with credentials (CORS) if it is on another one; the cookie then needs `SameSite=None; Secure`, and some WebViews block it, so one origin for both is safer.
+
+- **Back button.** Where the document covers the chat, opening it adds an entry to the browser's history. Let the app's back button go back in the WebView while it can (`canGoBack`), and close it otherwise.
+- **Links** open in a new window: the app decides where they go.
+- **Results** such as a booking go through your server. A mini program receives `postMessage` only when the user leaves or shares the page.
 
 ### Static hosting
 

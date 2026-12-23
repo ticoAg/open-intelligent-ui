@@ -1,19 +1,22 @@
 "use client";
 
-import { AgentInterface, IconButton, ToolLabelsProvider, useThread } from "@openuidev/react-ui";
+import { AgentInterface, IconButton, ToolLabelsProvider, useThread, useThreadList, type UserMessage } from "@openuidev/react-ui";
 import { ThemeProvider } from "@openuidev/intelligent-ui-library";
-import type { ActionEvent, Library } from "@openuidev/react-lang";
+import type { Library } from "@openuidev/react-lang";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
-import { runLibraryAction } from "./actions";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { withBase } from "./base-path";
+import { answerMessage } from "./chat-answer";
 import type { ChatBackend } from "./chat-backend";
-import { docAnswer, DocPane, DocPaneProvider, docSessions, DocToggle, withDocument, type AppDocument } from "./chat-doc";
+import { DocPane, DocPaneProvider, docSessions, DocToggle, OpenDoc, withDocument, type AppDocument } from "./chat-doc";
 import { chatInterface } from "./chat-interface";
+import { Replies, Reply, withReplies } from "./chat-replies";
 import { localChatStorage, localDocs, SaveMessages } from "./chat-storage";
+import { defaultTexts, TextsContext, type ChatTexts } from "./chat-texts";
 import { webUrl } from "./components/style";
-import { actInHost, closeInHost, connectHost, hostState } from "./host";
+import { closeInHost, connectHost, hostState } from "./host";
 import { MediaProvider } from "./media";
+import { isReply } from "./replies";
 import { SAVE_DOC } from "./shared-doc";
 
 // The chat opens @OpenUrl with a plain window.open of whatever URL the model wrote, and on
@@ -39,6 +42,8 @@ export type AppOptions<T = unknown> = {
   backend: ChatBackend;
   starters: ComponentProps<typeof AgentInterface>["starters"];
   toolLabels?: ComponentProps<typeof ToolLabelsProvider>["labels"];
+  /** The chat's own words, e.g. chineseTexts. */
+  texts?: Partial<ChatTexts>;
   /** Shown under the chat. */
   notice?: ReactNode;
 };
@@ -47,87 +52,120 @@ const docLabels = { [SAVE_DOC]: { running: "正在更新", done: "已更新", fa
 
 /** One app, defined once per page load; <Chat> shows it. */
 export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
+  const { library } = app;
   const storage = backend.storage ?? (typeof window === "undefined" ? undefined : localChatStorage(app.id));
-  const shared = { ...app, storage, media: backend.media ?? null };
-  if (!document) return { ...shared, chat: chatInterface(backend.llm, app.library), doc: null };
   // The view takes the T that this app's own schema checked.
-  const doc = { document: document as unknown as AppDocument, sessions: docSessions(document, backend.docs ?? localDocs(app.id)) };
-  const { llm, components } = chatInterface(withDocument(backend.llm, doc.sessions), app.library);
-  const AssistantMessage = docAnswer({ ...doc, library: app.library, onAction });
-  return { ...shared, toolLabels: { ...docLabels, ...app.toolLabels }, chat: { llm, components: { ...components, AssistantMessage } }, doc };
+  const doc = document && { document: document as unknown as AppDocument, sessions: docSessions(document, backend.docs ?? localDocs(app.id)) };
+  const { llm, components } = chatInterface(doc ? withDocument(backend.llm, doc.sessions) : backend.llm, library);
+  const { UserMessage: Question } = components;
+  return {
+    ...app,
+    storage: storage && withReplies(storage),
+    media: backend.media ?? null,
+    subscribe: backend.subscribe,
+    texts: { ...defaultTexts, ...app.texts },
+    toolLabels: { ...docLabels, ...app.toolLabels },
+    chat: {
+      llm,
+      components: {
+        ...components,
+        UserMessage: ({ message }: { message: UserMessage }) =>
+          isReply(message) ? <Reply message={message} library={library} sessions={doc?.sessions} /> : <Question message={message} />,
+        AssistantMessage: answerMessage({
+          library,
+          sessions: doc?.sessions,
+          after: doc && ((messages, id) => <OpenDoc document={doc.document} messages={messages} id={id} />),
+        }),
+      },
+    },
+    doc,
+  };
 }
 
-// The chat sends @ToAssistant and opens @OpenUrl itself; every other action,
-// such as the library's @CopyToClipboard, reaches onAction. What the library
-// does not know either is for the page the chat is embedded in.
-function onAction(event: ActionEvent) {
-  if (!runLibraryAction(event)) actInHost({ name: event.type, params: event.params });
+/** Opens the conversation that the host page, or the address, names. */
+function OpenThread({ id }: { id: string }) {
+  const selectThread = useThreadList((s) => s.selectThread);
+  useEffect(() => selectThread(id), [selectThread, id]);
+  return null;
+}
+
+/** The empty page has an input of its own, which takes no placeholder. */
+function WelcomePlaceholder({ text }: { text: string }) {
+  const empty = useThread((s) => !s.messages.length && !s.isLoadingMessages);
+  useEffect(() => {
+    if (empty) document.querySelector(".openui-agent-desktop-welcome-composer__input")?.setAttribute("placeholder", text);
+  }, [empty, text]);
+  return null;
 }
 
 /** Sends what the host page says for the user, one at a time and after the answer in progress. */
-function HostMessages() {
+function HostMessages({ readOnly }: { readOnly: boolean }) {
   const processMessage = useThread((s) => s.processMessage);
   const isRunning = useThread((s) => s.isRunning);
   const [waiting, setWaiting] = useState<string[]>([]);
   const sending = useRef(false);
   useEffect(() => connectHost((text) => setWaiting((list) => [...list, text])), []);
   useEffect(() => {
-    if (isRunning || sending.current || !waiting.length) return;
+    if (readOnly || isRunning || sending.current || !waiting.length) return;
     sending.current = true; // a message sent during an answer would be dropped
     void processMessage({ role: "user", content: waiting[0] }).finally(() => {
       sending.current = false;
       setWaiting((list) => list.slice(1));
     });
-  }, [isRunning, waiting, processMessage]);
+  }, [readOnly, isRunning, waiting, processMessage]);
   return null;
 }
 
 export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
-  const { theme, closable } = useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer);
+  const { theme, closable, thread, readOnly } = useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer);
   const toggle = app.doc && <DocToggle {...app.doc} />;
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
   return (
-    <ThemeProvider mode={theme}>
-      <MediaProvider value={app.media}>
-        <ToolLabelsProvider labels={app.toolLabels ?? {}}>
-          <DocPaneProvider>
-            <div className="chat-shell">
-              <AgentInterface
-                {...app.chat}
-                storage={app.storage}
-                componentLibrary={app.library}
-                onAction={onAction}
-                agentName={app.name}
-                logoUrl={withBase("/shiro-face.svg")}
-                theme={{ mode: theme }}
-                starters={app.starters}
-              >
-                {(closable || toggle) && (
-                  <AgentInterface.MobileHeader
-                    actions={
-                      <>
-                        {toggle}
-                        {closable && <IconButton size="medium" variant="tertiary" icon={<X size="1em" />} aria-label="Close chat" onClick={closeInHost} />}
-                      </>
-                    }
+    <TextsContext value={app.texts}>
+      <ThemeProvider mode={theme}>
+        <MediaProvider value={app.media}>
+          <ToolLabelsProvider labels={app.toolLabels}>
+            <DocPaneProvider>
+              <div className="chat-shell" data-readonly={readOnly || undefined} style={{ "--text-new-chat": JSON.stringify(app.texts.newChat), "--text-threads": JSON.stringify(app.texts.threads) } as CSSProperties}>
+                <AgentInterface
+                  {...app.chat}
+                  storage={app.storage}
+                  agentName={app.name}
+                  logoUrl={withBase("/shiro-face.svg")}
+                  theme={{ mode: theme }}
+                  starters={app.starters}
+                >
+                  {(closable || toggle) && (
+                    <AgentInterface.MobileHeader
+                      actions={
+                        <>
+                          {toggle}
+                          {closable && <IconButton size="medium" variant="tertiary" icon={<X size="1em" />} aria-label={app.texts.closeChat} onClick={closeInHost} />}
+                        </>
+                      }
+                    />
+                  )}
+                  <AgentInterface.ThreadHeader showChatTitle={false} showChatActions={!readOnly} end={toggle} />
+                  <AgentInterface.Composer placeholder={app.texts.placeholder}>{readOnly ? <span /> : undefined}</AgentInterface.Composer>
+                  {thread && <OpenThread id={thread} />}
+                  {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} />}
+                  <AgentInterface.Welcome
+                    image={<img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />}
+                    title={app.welcome}
+                    starterVariant="card"
+                    glowAnimation
                   />
-                )}
-                <AgentInterface.ThreadHeader showChatTitle={false} end={toggle} />
-                <AgentInterface.Welcome
-                  image={<img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />}
-                  title={app.welcome}
-                  starterVariant="card"
-                  glowAnimation
-                />
-                <HostMessages />
-                {app.doc && <DocPane {...app.doc} />}
-                {app.storage?.saveMessages && <SaveMessages save={app.storage.saveMessages} />}
-              </AgentInterface>
-              {app.notice}
-            </div>
-          </DocPaneProvider>
-        </ToolLabelsProvider>
-      </MediaProvider>
-    </ThemeProvider>
+                  <WelcomePlaceholder text={app.texts.placeholder} />
+                  <HostMessages readOnly={readOnly} />
+                  {app.doc && <DocPane {...app.doc} />}
+                  {!readOnly && app.storage?.saveMessages && <SaveMessages save={app.storage.saveMessages} />}
+                </AgentInterface>
+                {app.notice}
+              </div>
+            </DocPaneProvider>
+          </ToolLabelsProvider>
+        </MediaProvider>
+      </ThemeProvider>
+    </TextsContext>
   );
 }
