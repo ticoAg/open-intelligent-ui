@@ -68,7 +68,7 @@ LLM_API_KEY=sk-or-...
 LLM_MODEL=openai/gpt-6.1-sol
 ```
 
-`/api/chat` then builds the full OpenUI 1.0 system prompt on the server, from the same library spec and prompt options (`generateSystemPrompt`), streams Chat Completions and relays the text as Responses events, so the browser is unchanged. The Ollama variables below are shortcuts for the same path. Output is rendered as written: Cloud's correction step is not there.
+`/api/chat` then builds the full OpenUI 1.0 system prompt on the server, from the same library spec and prompt options (`generateSystemPrompt`), streams Chat Completions and relays the text as Responses events, so the browser is unchanged. The Ollama variables below are shortcuts for the same path. Cloud's correction step is not there. The server corrects one common mistake itself, `@Max(a, b)` or `@Min(a, b)` where the function takes a list (see `src/lib/answer-fixes.ts`); the rest is rendered as written.
 
 When a provider streams reasoning text or a reasoning summary, the chat, chess and Clash pages show it as plain text in a collapsible panel. The panel closes when the answer starts. This text stays in memory for the current conversation view. It is excluded from saved messages and follow-up requests. Providers that send only an answer show no panel. On OpenUI Cloud the app asks for a reasoning summary, and asks again without one if the model refuses it.
 
@@ -101,7 +101,7 @@ It works with any OpenAI-compatible local server (Ollama, LM Studio) via `OLLAMA
 
 What changes with a local model:
 
-- **No output correction.** Gateway validates and corrects the generated OpenUI Lang; locally, the model's output is rendered as written, so larger models give better results.
+- **No output correction.** Gateway validates and corrects the generated OpenUI Lang; locally, apart from the `@Max` and `@Min` fix above, the model's output is rendered as written, so larger models give better results.
 - **Speed depends on your hardware.** The first request after Ollama loads the model has to read the whole prompt; later requests reuse it and are much faster. For reasoning models, `LLM_REASONING_EFFORT=low` cuts the wait considerably. 
 ## How it works
 

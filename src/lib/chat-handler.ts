@@ -1,4 +1,5 @@
 import { hasAllowedOrigin } from "@/lib/same-origin";
+import { createMinMaxFixer } from "./answer-fixes";
 import { reasoningDelta, reasoningText } from "./reasoning";
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import type { PromptOptions } from "@openuidev/react-lang";
@@ -17,7 +18,8 @@ import type { ResponseInputItem } from "openai/resources/responses/responses";
 // Completions endpoint, such as OpenRouter, Ollama or LM Studio. The full
 // OpenUI 1.0 prompt is built here from the same spec and prompt options, and
 // the model's text is relayed as Responses events, so the browser stream is
-// the same for both. The output is not corrected.
+// the same for both. Gateway's correction is not there; only the mistake that
+// answer-fixes.ts describes is corrected.
 //
 // Neither gets an image search tool: SearchImage finds its own photo for its query.
 
@@ -78,15 +80,19 @@ export async function* asResponsesEvents(stream: AsyncIterable<ChatCompletionChu
   const id = `msg_${Date.now()}`;
   yield { type: "response.output_item.added", item: { id, type: "message", role: "assistant", content: [], status: "in_progress" }, output_index: 0 };
   let text = "";
+  const fixer = createMinMaxFixer();
+  function* answer(delta: string) {
+    if (!delta) return;
+    text += delta;
+    yield { type: "response.output_text.delta", item_id: id, output_index: 0, content_index: 0, delta };
+  }
   for await (const chunk of stream) {
     const part = chunk.choices?.[0]?.delta;
     const reasoning = reasoningText(part);
     if (reasoning) yield { type: reasoningDelta, item_id: id, delta: reasoning };
-    const delta = part?.content;
-    if (!delta) continue;
-    text += delta;
-    yield { type: "response.output_text.delta", item_id: id, output_index: 0, content_index: 0, delta };
+    if (part?.content) yield* answer(fixer.push(part.content));
   }
+  yield* answer(fixer.end());
   yield { type: "response.output_text.done", item_id: id, output_index: 0, content_index: 0, text };
   yield { type: "response.completed" };
 }
