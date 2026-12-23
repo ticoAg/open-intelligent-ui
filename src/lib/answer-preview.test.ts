@@ -14,7 +14,17 @@ function stream(source: string, size: number) {
   for (let i = 0; i < source.length; i += size) out += preview.push(source.slice(i, i + size));
   return out + preview.end();
 }
-const parsed = (text: string) => JSON.stringify(parser.parse(text).root);
+// The parser reuses a statement's tree wherever it is named. Write each tree
+// once and then its number: spelled out in full, one example is 36 MB.
+function parsed(text: string) {
+  const seen = new Map<unknown, number>();
+  return JSON.stringify(parser.parse(text).root, (_, value) => {
+    if (!value || typeof value !== "object") return value;
+    if (seen.has(value)) return `#${seen.get(value)}`;
+    seen.set(value, seen.size);
+    return value;
+  });
+}
 const roots = (text: string) => text.split("\n").filter((line) => line.startsWith("root = "));
 const rootLast = (code: string) => {
   const lines = code.trim().split("\n");
