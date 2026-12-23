@@ -15,7 +15,7 @@ describe("sites that may embed the chat", () => {
     ["https://anyone.com", "*", true],
     ["null", "null", false], // a sandboxed page or a file
   ])("%s with the list %j: %s", (origin, list, allowed) => {
-    expect(mayEmbed(origin, chat, list)).toBe(allowed);
+    expect(mayEmbed(origin, chat, list.split(","))).toBe(allowed);
   });
 });
 

@@ -6,7 +6,7 @@ import {
 } from "@openuidev/react-ui";
 import { memo, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
-import { defaultTexts, TextsContext } from "./chat-texts";
+import { TextsContext } from "./chat-texts";
 import { outgoing } from "./replies";
 import { createReasoning, noReasoning, traceSteps } from "./trace";
 
@@ -65,7 +65,7 @@ function QuestionWithTrace({ message }: { message: UserMessage }) {
     <>
       <GenUIUserMessage message={message} />
       {steps.length > 0 && (
-        <details className="chat-trace" open={working} data-working={working || undefined} lang={texts.thought === defaultTexts.thought ? "zh-CN" : undefined}>
+        <details className="chat-trace" open={working} data-working={working || undefined} lang={/\p{Script=Han}/u.test(texts.thought) ? "zh-CN" : undefined}>
           <summary>{working ? texts.thinking : texts.thought}</summary>
           <div>
             {steps.map((step) =>

@@ -3,12 +3,14 @@ import { apiUrl } from "@/lib/base-path";
 import { defineApp } from "@/lib/chat-app";
 import { httpBackend } from "@/lib/chat-backend";
 import { openAIResponses } from "@/lib/chat-format";
-import { siteMedia } from "@/lib/media";
+import { siteMedia } from "@/lib/site-media";
 import { tripDocument } from "@/lib/trip/document";
 import { tripLibrary } from "@/lib/trip/library";
 import { TripPane } from "@/lib/trip/trip-pane";
+import { site } from "./site";
 
 export const trip = defineApp({
+  ...site,
   id: "trip",
   name: "Trip Planner",
   welcome: "Where to?",

@@ -5,7 +5,6 @@ import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import type { Library } from "@openuidev/react-lang";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
-import { withBase } from "./base-path";
 import { answerMessage } from "./chat-answer";
 import type { ChatBackend } from "./chat-backend";
 import { DocPane, DocPaneProvider, docSessions, DocToggle, OpenDoc, withDocument, type AppDocument } from "./chat-doc";
@@ -18,6 +17,7 @@ import { closeInHost, connectHost, hostState } from "./host";
 import { MediaProvider } from "./media";
 import { isReply } from "./replies";
 import { SAVE_DOC } from "./shared-doc";
+import "./chat.css";
 
 // The chat opens @OpenUrl with a plain window.open of whatever URL the model wrote, and on
 // openui.com this page shares its origin with the rest of the site. So only http(s) URLs open,
@@ -34,8 +34,10 @@ export type AppOptions<T = unknown> = {
   /** Keeps this app's saved threads apart from the others'. Changing it hides them. */
   id: string;
   name: string;
-  /** Its question on the empty page. */
+  /** Its question on the empty page, and what stands above it. */
   welcome: string;
+  image?: ReactNode;
+  logoUrl?: string;
   library: Library;
   /** What the user and the model work on together, shown beside the chat. The library needs documentFunctions. */
   document?: AppDocument<T>;
@@ -44,11 +46,11 @@ export type AppOptions<T = unknown> = {
   toolLabels?: ComponentProps<typeof ToolLabelsProvider>["labels"];
   /** The chat's own words, e.g. chineseTexts. */
   texts?: Partial<ChatTexts>;
+  /** Sites besides the chat's own that may embed it, e.g. "https://shop.example.com"; "*" for any. */
+  embedOrigins?: readonly string[];
   /** Shown under the chat. */
   notice?: ReactNode;
 };
-
-const docLabels = { [SAVE_DOC]: { running: "正在更新", done: "已更新", failed: "更新失败" } };
 
 /** One app, defined once per page load; <Chat> shows it. */
 export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
@@ -58,13 +60,14 @@ export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
   const doc = document && { document: document as unknown as AppDocument, sessions: docSessions(document, backend.docs ?? localDocs(app.id)) };
   const { llm, components } = chatInterface(doc ? withDocument(backend.llm, doc.sessions) : backend.llm, library);
   const { UserMessage: Question } = components;
+  const texts = { ...defaultTexts, ...app.texts };
   return {
     ...app,
     storage: storage && withReplies(storage),
     media: backend.media ?? null,
     subscribe: backend.subscribe,
-    texts: { ...defaultTexts, ...app.texts },
-    toolLabels: { ...docLabels, ...app.toolLabels },
+    texts,
+    toolLabels: { [SAVE_DOC]: { running: texts.updating, done: texts.updated, failed: texts.updateFailed }, ...app.toolLabels },
     chat: {
       llm,
       components: {
@@ -99,12 +102,12 @@ function WelcomePlaceholder({ text }: { text: string }) {
 }
 
 /** Sends what the host page says for the user, one at a time and after the answer in progress. */
-function HostMessages({ readOnly }: { readOnly: boolean }) {
+function HostMessages({ readOnly, origins }: { readOnly: boolean; origins?: readonly string[] }) {
   const processMessage = useThread((s) => s.processMessage);
   const isRunning = useThread((s) => s.isRunning);
   const [waiting, setWaiting] = useState<string[]>([]);
   const sending = useRef(false);
-  useEffect(() => connectHost((text) => setWaiting((list) => [...list, text])), []);
+  useEffect(() => connectHost((text) => setWaiting((list) => [...list, text]), origins), [origins]);
   useEffect(() => {
     if (readOnly || isRunning || sending.current || !waiting.length) return;
     sending.current = true; // a message sent during an answer would be dropped
@@ -131,7 +134,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                   {...app.chat}
                   storage={app.storage}
                   agentName={app.name}
-                  logoUrl={withBase("/shiro-face.svg")}
+                  logoUrl={app.logoUrl}
                   theme={{ mode: theme }}
                   starters={app.starters}
                 >
@@ -150,13 +153,13 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                   {thread && <OpenThread id={thread} />}
                   {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} />}
                   <AgentInterface.Welcome
-                    image={<img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />}
+                    image={app.image}
                     title={app.welcome}
                     starterVariant="card"
                     glowAnimation
                   />
                   <WelcomePlaceholder text={app.texts.placeholder} />
-                  <HostMessages readOnly={readOnly} />
+                  <HostMessages readOnly={readOnly} origins={app.embedOrigins} />
                   {app.doc && <DocPane {...app.doc} />}
                   {!readOnly && app.storage?.saveMessages && <SaveMessages save={app.storage.saveMessages} />}
                 </AgentInterface>

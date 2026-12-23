@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import tripSpec from "@/generated/trip-spec.json";
 import { chessDocument } from "../chess/document";
 import { openingGame, puzzleGame, sparringGame } from "../chess/prompt-options";
+import { docParameters } from "../doc-parameters";
 import { readSaved, type DocContent } from "../shared-doc";
 import { moveStop, removeStop, tripDocument, type TripDocument } from "../trip/document";
 import { exampleAnswer } from "../trip/prompt-options";
-import { createDocTool, docIn, docParameters, withDoc } from "./doc-tool";
+import { createDocTool, docIn, withDoc } from "./doc-tool";
 
 const signal = new AbortController().signal;
 const apps: [string, DocContent][] = [["chess", chessDocument], ["trip", tripDocument]];

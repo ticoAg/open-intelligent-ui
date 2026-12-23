@@ -1,0 +1,49 @@
+{
+  "name": "@ticoag/open-intelligent-ui",
+  "version": "0.1.0",
+  "description": "A chat whose answers are interactive interfaces: for web pages, phones, WebViews and as a widget on any site. Bring your own backend.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ticoAg/open-intelligent-ui.git",
+    "directory": "packages/chat"
+  },
+  "keywords": ["chat", "widget", "generative-ui", "openui", "ai", "react"],
+  "type": "module",
+  "sideEffects": ["*.css", "./dist/devtools.js"],
+  "scripts": {
+    "prepack": "npm --prefix ../.. run build:package"
+  },
+  "bin": "bin/create.mjs",
+  "exports": {
+    ".": "./dist/index.js",
+    "./library": "./dist/library.js",
+    "./media": "./dist/media.js",
+    "./server": "./dist/server.js",
+    "./vite": "./dist/vite.js",
+    "./styles.css": "./dist/styles.css",
+    "./media.css": "./dist/media.css",
+    "./loader.js": "./dist/loader.js",
+    "./code-highlighter": "./dist/code-highlighter.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "bin", "docs", "template"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@openuidev/intelligent-ui-library": "^0.0.1",
+    "@openuidev/lang-core": "^1.1.1",
+    "@openuidev/react-headless": "^0.18.0",
+    "@openuidev/react-lang": "^1.1.1",
+    "@openuidev/react-ui": "^0.18.1",
+    "lucide-react": "^0.562.0",
+    "maplibre-gl": "^6.13.0",
+    "react-syntax-highlighter": "^16.1.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^4.0.0"
+  }
+}

@@ -4,9 +4,11 @@ import { defineApp } from "@/lib/chat-app";
 import { httpBackend } from "@/lib/chat-backend";
 import { openAIResponses } from "@/lib/chat-format";
 import { coachLibrary } from "@/lib/coach/library";
-import { siteMedia } from "@/lib/media";
+import { siteMedia } from "@/lib/site-media";
+import { site } from "./site";
 
 export const clash = defineApp({
+  ...site,
   id: "coach",
   name: "Deck Coach",
   welcome: "Which deck are we fixing?",

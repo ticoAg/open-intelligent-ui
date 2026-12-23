@@ -1,0 +1,193 @@
+# Open Intelligent UI
+
+A chat whose answers are interactive interfaces instead of text: forms, charts, tables, drawings and your own components. The model arranges them in [OpenUI Lang](https://www.openui.com); this package draws them.
+
+One chat runs as a widget on any website, inside a page, as a page of its own on a computer or a phone, and in the WebView of an app. It is the front end only: answers come from [your backend](docs/backend.md), in any language and with any model.
+
+## Start
+
+You need Node 22 or later and a model behind OpenAI's Chat Completions API, which most services offer.
+
+```bash
+npx @ticoag/open-intelligent-ui create my-chat
+cd my-chat
+npm install
+cp .env.example .env    # then fill in your model
+npm run server          # and, in another terminal:
+npm run dev
+```
+
+| File | What it holds |
+|---|---|
+| `src/app.tsx` | The app: its name, first questions, components and backend |
+| `src/library.tsx` | Your components and what the model should know. Run `npm run prompt` after a change |
+| `server/server.mjs` | The smallest backend, about 100 lines. Replace it with [your own](docs/backend.md) |
+
+`npm run build` writes the page and `loader.js` to `dist/`, for any web server. `npm start` serves them together with the example backend.
+
+**With your own backend,** give `httpBackend` its address and delete `server/`, the scripts `server` and `start`, the dependency `openai` and the proxy in `vite.config.ts`. Point `--out` in the script `prompt` to where your backend reads the prompt. The `.spec.json` beside it is only for OpenUI's own service.
+
+To add the chat to an existing React 19 project, install `@ticoag/open-intelligent-ui` and `zod` and copy those files. `<Chat app={app} />` fills the element around it, which needs a height. With Vite, use the plugin in the template's `vite.config.ts`. With Next.js, put `<Chat>` and `defineApp` in a file that starts with `"use client"`.
+
+## The app
+
+```tsx
+import { chineseTexts, defineApp, httpBackend, openAIResponses } from "@ticoag/open-intelligent-ui";
+
+export const app = defineApp({
+  id: "support",                // names its saved chats in the browser; changing it hides them
+  name: "Support",
+  welcome: "How can we help?",
+  library,
+  backend: httpBackend({ url: "https://api.example.com/chat", format: openAIResponses }),
+  starters: [{ displayText: "Where is my order?", prompt: "Where is my order?" }],
+
+  // All optional:
+  logoUrl: "/logo.svg",
+  image: <img src="/mascot.svg" alt="" />,            // above the welcome question
+  texts: chineseTexts,                                // or only the words you want different
+  toolLabels: { find_order: { running: "Looking up the order", done: "Looked up the order", failed: "Could not look it up" } },
+  embedOrigins: ["https://www.example.com"],          // sites that may embed the chat
+  notice: <p>Answers can be wrong.</p>,               // under the chat
+});
+```
+
+`httpBackend` also takes:
+
+| | |
+|---|---|
+| `storage`, `docs`, `events` | Conversations, documents and replies from people on [your server](docs/backend.md) |
+| `fetch` | How requests are sent: `hostFetch`, the default, with the token of the page around the chat, or [`sessionFetch`](#on-a-phone-and-in-an-app) |
+| `headers` | More headers for every request |
+| `media` | [Photos and routes](#photos-and-maps) |
+
+The menus for renaming and deleting a chat, the title of errors and labels for screen readers come from OpenUI, which has them only in English.
+
+## Components
+
+```tsx
+import { defineComponent, library as baseLibrary, promptOptions } from "@ticoag/open-intelligent-ui/library";
+
+export const library = baseLibrary.extend({ components: { add: [OrderStatus] } });
+```
+
+`src/library.tsx` in the template shows a whole component. The base library has layout, text, inputs, tables, charts, drawings and about 60 functions for computing in an answer. Export the library and its prompt options from one file: `npm run prompt` turns both into the system prompt for your server.
+
+Only add parameters at the end of a component. Saved answers name them by position, so a change of order breaks old conversations.
+
+An action defined with `defineAction` that the chat does not know reaches the page around it as `onEvent("action")`.
+
+### Photos and maps
+
+`@ticoag/open-intelligent-ui/media` has the same exports with photos and a street map added. Import `media.css` as well, and tell the backend where to find photos and routes:
+
+```tsx
+backend: httpBackend({
+  // …
+  media: {
+    photos: async (query) => (await fetch(`/api/photos?q=${encodeURIComponent(query)}`)).json(), // image addresses, best first
+    route: async (stops, signal) => stops,                                                       // points along the streets
+  },
+}),
+```
+
+### A document beside the chat
+
+An app can have one document that the user and the model both edit, such as an itinerary or an order. Undo and redo cover both. On a phone it opens over the chat.
+
+```tsx
+// src/document.ts
+import { z } from "zod/v4";
+
+export const schema = z.object({ title: z.string(), stops: z.array(z.string()) }); // every change must fit it
+export const initial: z.infer<typeof schema> = { title: "", stops: [] };
+```
+
+```tsx
+// src/library.tsx
+import { documentFunctions, library as baseLibrary, promptOptions as basePrompt } from "@ticoag/open-intelligent-ui/library";
+import { documentRules } from "@ticoag/open-intelligent-ui/server";
+
+export const library = baseLibrary.extend({ functions: { add: documentFunctions } });
+export const promptOptions = {
+  ...basePrompt,
+  additionalRules: [...(basePrompt.additionalRules ?? []), ...documentRules("a trip itinerary")],
+};
+```
+
+```tsx
+// src/app.tsx
+import { defineApp, type DocViewProps } from "@ticoag/open-intelligent-ui";
+import type { z } from "zod/v4";
+import { initial, schema } from "./document";
+
+function Itinerary({ data, change, readOnly }: DocViewProps<z.infer<typeof schema>>) {
+  return <input value={data.title} readOnly={readOnly} onChange={(e) => change({ ...data, title: e.target.value })} />;
+}
+
+export const app = defineApp({
+  // …
+  document: { schema, initial, name: "Itinerary", icon: <span>🗺️</span>, view: Itinerary },
+});
+```
+
+Give the model the tool [`save_doc`](docs/backend.md#shared-documents). The document appears with its first save, by the model or by a button in an answer. In an answer the document is `$doc`: `Text($doc.title)` stays current, and `Button("Rename", @Set($doc, @With($doc, {title: "Kyoto"})))` changes it without asking the model.
+
+## On a website
+
+One line puts a button in the corner of any page:
+
+```html
+<script async src="https://chat.example.com/loader.js" data-app=""></script>
+```
+
+To fill an element instead, or to talk to the chat:
+
+```html
+<div id="chat" style="height: 640px"></div>
+<script src="https://chat.example.com/loader.js"></script>
+<script>
+  const chat = OIU.mount({
+    target: "#chat",         // leave out for the button
+    app: "",                 // a path on the chat's site, if it has several apps
+    theme: "light",          // or "dark"
+    getToken: () => fetch("/chat-token").then((r) => r.text()),
+    thread: "t1",            // open this conversation
+    readOnly: false,         // true: only to look at
+    onEvent(name, data) {},  // open, close, error, doc, action, message
+  });
+  chat.say("Where is my order?");       // also open(), close(), remove()
+  chat.setContext({ product: 42 });     // what the user is looking at
+</script>
+```
+
+- **Which sites.** Only pages on the chat's own origin can embed it, because a page can ask questions for the user. List others in `embedOrigins`; `"*"` allows any. To keep other sites from framing the page at all, also send `Content-Security-Policy: frame-ancestors 'self' https://www.example.com`.
+- **Token.** Each request to your backend carries what `getToken` returns as `Authorization: Bearer`.
+- **Actions.** `onEvent("action", { name, params })` is an action of an answer that the chat leaves to the page. The model wrote the parameters: check them.
+- **Look.** Set `--oiu-color`, `--oiu-icon-color` and `--oiu-bottom` on the page to change the button.
+- **When it fails,** the button or frame goes away. The reason is in the console and in `onEvent("error", reason)`.
+- **Saved chats.** Browsers keep an embedded page's storage apart for each site, and Safari may clear it. Give the backend a `storage` if conversations must last.
+
+## On a phone and in an app
+
+Open the chat's address. `?thread=<id>` opens a conversation, and `&readonly` shows it with nothing to write in. That only hides the controls: your backend must refuse writes itself.
+
+In a WebView, sign the user in with a code that works once:
+
+```tsx
+import { sessionFetch } from "@ticoag/open-intelligent-ui";
+
+const send = sessionFetch("https://api.example.com/session");
+// …
+backend: httpBackend({ url: "https://api.example.com/chat", format: openAIResponses, fetch: send }),
+```
+
+The app opens `https://chat.example.com/?code=<code>`. The chat takes the code out of the address and trades it for a token. [The backend](docs/backend.md#signing-in-with-a-one-time-code) has the details. Give `restStorage` and `restDocs` the same `fetch`.
+
+- **Back button.** Let it go back in the WebView while that is possible (`canGoBack`), and close the chat otherwise. It then closes a document that covers the chat first.
+- **Links** open in a new window: the app decides where they go.
+- **Results** such as a booking go through your server. A mini program gets `postMessage` only when the user leaves or shares the page.
+
+## License
+
+MIT

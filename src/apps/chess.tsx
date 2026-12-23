@@ -6,9 +6,11 @@ import { openAIResponses } from "@/lib/chat-format";
 import { BoardPane } from "@/lib/chess/board-pane";
 import { chessDocument } from "@/lib/chess/document";
 import { chessLibrary } from "@/lib/chess/library";
-import { siteMedia } from "@/lib/media";
+import { siteMedia } from "@/lib/site-media";
+import { site } from "./site";
 
 export const chess = defineApp({
+  ...site,
   id: "chess",
   name: "Chess Coach",
   welcome: "What shall we work on today?",

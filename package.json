@@ -14,7 +14,8 @@
     "build": "next build",
     "build:static": "OAI_STATIC=1 next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/chat",
+    "build:package": "tsdown --config packages/chat/tsdown.config.ts",
     "test": "vitest run",
     "bench": "node --no-warnings scripts/bench/run.mjs",
     "deploy": "openui deploy",
@@ -41,6 +42,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "happy-dom": "^21.0.4",
+    "tsdown": "^0.23.11",
     "typescript": "^5",
     "vitest": "^4.1.11"
   },

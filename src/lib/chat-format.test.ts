@@ -40,6 +40,12 @@ describe("OpenAI Responses format", () => {
     expect(shown).toBe("(路线？)[a](then)[b]答案!(摘要)");
   });
 
+  it("reads a history that a server stored the way it was sent", () => {
+    const sent = openAIResponses.messages.toApi([{ id: "q", role: "user", content: "Hello" }, { id: "a", role: "assistant", content: "Hi" }]) as object[];
+    const stored = sent.map((item, i) => ({ ...item, id: `m${i}` }));
+    expect(openAIResponses.messages.fromApi(stored)).toMatchObject([{ id: "m0", role: "user", content: "Hello" }, { id: "m1", role: "assistant", content: "Hi" }]);
+  });
+
   it("passes everything else on as OpenUI's adapter reads it", async () => {
     const source = sse(call("a"), { type: "response.function_call_arguments.delta", item_id: "i-a", delta: "{}" },
       { type: "response.function_call_arguments.done", item_id: "i-a" }, thought("why"), text("x"), { type: "response.output_text.done", item_id: "m" }).replaceAll("\n", "\r\n");

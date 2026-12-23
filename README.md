@@ -117,7 +117,7 @@ What changes with a local model:
 
 - **Generation.** `/api/chat` calls OpenUI Gateway's Responses API with `generateSystemPrompt({ cloud: true })`, so Gateway validates and corrects the generated OpenUI Lang against this app's component library. No search tool is sent: `SearchImage` finds its own photo (see Photos below), so the model never announces a search that shows nothing. Requests ask for low reasoning effort (`LLM_REASONING_EFFORT`).
 - **Shared documents.** `/chess` and `/trip` give the model a tool that this server runs, so they call Gateway's Chat Completions API instead.
-- **Chat Completions.** OpenUI Gateway also supports the Chat Completions API, and OpenUI works with either. This example uses the Responses API because Gateway's hosted tools are available only there. The browser side of a protocol is one `ChatFormat`; see [Connect your own backend](#connect-your-own-backend).
+- **Chat Completions.** OpenUI Gateway also supports the Chat Completions API, and OpenUI works with either. This example uses the Responses API because Gateway's hosted tools are available only there. The browser side of a protocol is one `ChatFormat`; see [Use it in your own project](#use-it-in-your-own-project).
 - **Streaming.** The chat shows an answer once its `root = ...` line arrives, and some models write that line last. Until then `src/lib/answer-preview.ts` adds a temporary root listing the finished components, so they appear as they stream; the model's own root replaces it. The temporary lines are left out of saved messages and follow-up requests.
 - **State.** Inputs bind to `$variables` (`Slider($price, 0, 100)`), and any statement that reads them updates as the user interacts. Buttons and `Pressable` run `@Set`, `@Reset`, `@ToAssistant`, `@OpenUrl` and `@CopyToClipboard` steps.
 - **Working tools.** The prompt options in `src/lib/prompt-options.ts` (rules and worked examples) teach the model to answer with a tool that works in the page: lists and inputs live in `$variables`, everything shown is computed from them with `@functions`, and buttons change them with `@Set`, instead of sending a form back to the assistant. `@Each` maps a list into rows, e.g. `@Each(@Range(0, $years + 1), "y", {year: y, balance: $p * @Pow(1 + $r / 100, y)})`.
@@ -126,87 +126,16 @@ What changes with a local model:
 - **Map data.** Street geometry comes from `/api/street-route`, which validates input and caches results from the public OSRM demo server's driving profile: a road overview, not walking or transit directions. When it's unavailable, a labelled direct connection is drawn instead.
 - **Theme.** Answers are themed by the component library's `ThemeProvider`, which each page sets to its light or dark mode. The app's own components (SearchImage, the map, the coach and chess pieces) use the tokens in `src/lib/components/theme.css`, with a dark set under `data-theme="dark"`. The chat shell is styled in `src/app/globals.css`.
 
-## Connect your own backend
+## Use it in your own project
 
-The browser code does not depend on the API routes in this repository. An app names its backend, and nothing else changes with it:
+The chat is a package, [`packages/chat`](packages/chat/README.md): a front end for any backend, as a widget on a website, a page, a phone page or in an app's WebView. This site's four chats are built on the same code.
 
-```tsx
-export const support = defineApp({
-  id: "support",
-  name: "Support",
-  welcome: "How can we help?",
-  library,
-  backend: httpBackend({ url: "https://api.example.com/chat", format: openAIResponses }),
-  starters: [{ displayText: "Where is my order?", prompt: "Where is my order?" }],
-});
-```
+- [The package](packages/chat/README.md): start a project, define an app, add components, embed it
+- [The backend](packages/chat/docs/backend.md): every request the chat sends and what it expects back
 
-The URL receives `POST { threadId, runId, messages, context }`, where `messages` is a Responses API `input` list, and answers with the Responses stream as SSE (`data: {...}` lines). Keep the model key and the system prompt there; `npm run generate` and `npm run prompt` write the library spec and prompt a server needs. `httpBackend` also takes `headers`, `storage` (threads stay in the browser without it) and `media` (photos and street routes; pass `siteMedia` for this site's).
+An app is one `defineApp`, here in `src/apps/`. `httpBackend` names its backend and the `ChatFormat` it speaks. A `ChatFormat` (`src/lib/chat-format.ts`) is one protocol: how the conversation is sent, and how the stream becomes [AG-UI](https://docs.ag-ui.com) events. Streaming previews, the reasoning trace, saved threads and components work on those events, so a new protocol is one object.
 
-A `ChatFormat` in `src/lib/chat-format.ts` is one protocol: how the conversation is sent, and how the stream becomes [AG-UI](https://docs.ag-ui.com) events. Streaming previews, the reasoning trace, saved threads and components work on those events, so a new format is one object passed as `format`.
-
-### Shared documents
-
-An app can put one document beside the chat that the user and the model both edit: the board of a chess game, the days of a trip. The model changes it with a tool, the user with the view's own controls or a button in an answer, and every change shows everywhere at once. Undo and redo cover all of them. Where the two don't fit side by side, the document opens over the chat.
-
-```tsx
-export const trip = defineApp({
-  // ...
-  library: baseLibrary.extend({ functions: { add: documentFunctions } }),
-  document: {
-    schema: z.object({ title: z.string(), days: z.array(day) }), // what the model writes and every change must fit
-    initial: { title: "", days: [] },
-    name: "Itinerary",
-    icon: <Map size="1em" />,
-    view: TripPane, // a React component that gets { data, change, readOnly }
-  },
-});
-```
-
-The document appears with its first save. In an answer it is `$doc`: `Text($doc.title)` stays current, and `Button("Rename", @Set($doc, @With($doc, {title: "Kyoto, slowly"})))` changes it without a message to the model. Add `documentRules("a trip itinerary")` to the app's prompt options so that the model knows this.
-
-The server's part:
-
-- **Each question** also carries `doc: { rev, data }`, the document as the user sees it. `rev` counts its saves.
-- **The tool** is a function named `save_doc` whose arguments are the whole new document. `npm run generate` writes their JSON Schema, e.g. `src/generated/trip-doc.schema.json`. Its result in the stream must be the saved `{ "rev": 3, "data": {...} }` as JSON; anything else counts as a failed call.
-- **Storage** is `docs` on the backend, and the browser's localStorage without it. `restDocs({ baseUrl, fetch: hostFetch })` uses two routes: `GET {baseUrl}/{threadId}/doc` (404 when there is none) and `PUT` with `{ data, baseRev }`. Save only if `baseRev` is still the latest; otherwise answer 409 with the latest document. The page then shows that one, and undo brings the user's back. `save_doc` must save to the same store under the same rule.
-
-`src/lib/agent/doc-tool.ts` is the example, for a server that stores nothing.
-
-### Replies from people
-
-A person can take over from the model, in Chatwoot for example, and their messages appear in the chat with their name and picture. Name the address where a thread's messages arrive:
-
-```tsx
-backend: httpBackend({
-  url: "https://api.example.com/chat",
-  format: openAIResponses,
-  events: (threadId) => `https://api.example.com/threads/${threadId}/events`,
-  storage: restStorage({ baseUrl: "https://api.example.com/threads", messageFormat: openAIResponses.messages, fetch: hostFetch }),
-}),
-```
-
-It is a stream of server-sent events:
-
-```
-id: 42
-data: {"id":"msg_42","content":"It is **on its way**.","format":"text","sender":{"name":"Mei","avatar":"https://example.com/mei.png"}}
-
-event: changed
-data: {}
-```
-
-- **Messages.** `format` is `text` (Markdown, the default) or `openui`. `id` is the one the message has in the thread's history. A message that comes during an answer shows after it.
-- **`changed`** makes the chat load the thread's history again, after something other than a reply happened in it.
-- **While a person has the conversation,** answer the chat's `POST` with status 204: the question is taken and no answer follows.
-- **Connection.** Send a comment line (`: ping`) at least once a minute. When the stream ends or goes silent the chat connects again, with the last `id` as `Last-Event-ID`, and loads the history for what it missed. Status 204 or a 4xx other than 408 and 429 ends it for good.
-- **History.** Store a reply as an assistant message with the content that `replyContent({ content, format, sender })` from `src/lib/replies.ts` returns. The chat sends replies to the model in the same form, so the model sees who said what.
-
-With another transport, give the backend a `subscribe(threadId, on)` of your own, which returns the function that ends it.
-
-### Your own words
-
-`texts` replaces the chat's own words; `chineseTexts` in `src/lib/chat-texts.ts` is a full set. The menus and dialogs for renaming and deleting a chat, the "Something went wrong" title and labels for screen readers come from OpenUI's chat shell, which has no setting for them yet.
+The package is not on npm yet. `npm pack ./packages/chat` builds it into a file that `npm install` takes. The source stays in `src/lib`; `packages/chat/src` only says what is public.
 
 ### Roadmap
 
@@ -216,67 +145,9 @@ With another transport, give the backend a `subscribe(threadId, on)` of your own
 - [ ] AG-UI, LangGraph and Vercel AI: OpenUI ships adapters for them, not yet tried here
 - [ ] Workflow services with their own events, such as Dify
 
-## Embed the chat
+## Embedding this site's chats
 
-One line puts a chat button in the corner of any web page. `chess` is the app's path on the chat's site; an empty `data-app` opens the main chat.
-
-```html
-<script async src="https://chat.example.com/loader.js" data-app="chess"></script>
-```
-
-To fill an element instead, or to talk to the chat, mount it yourself:
-
-```html
-<div id="chat" style="height: 640px"></div>
-<script src="https://chat.example.com/loader.js"></script>
-<script>
-  const chat = OIU.mount({
-    app: "chess",
-    target: "#chat",         // leave out for the button
-    theme: "light",          // or "dark"
-    getToken: () => fetch("/chat-token").then((r) => r.text()),
-    thread: "thread_1",      // open this conversation
-    readOnly: false,         // true: only to look at
-    onEvent(name, data) {},  // open, close, error, doc, action, message
-  });
-  chat.say("Teach me the Italian Game"); // also open(), close(), remove()
-  chat.setContext({ page: "Openings" }); // what the user is looking at
-</script>
-```
-
-- **Which sites.** Only pages on the chat's own origin can embed it, because a host page can send messages for the user. List the others when you build the chat: `NEXT_PUBLIC_EMBED_ORIGINS=https://shop.example.com,https://www.example.com` (`*` for any). To stop other sites from framing the page at all, also send `Content-Security-Policy: frame-ancestors 'self' https://shop.example.com` from your web server.
-- **Token.** Requests to the backend carry what `getToken` returns as `Authorization: Bearer`. After a 401 it is called again and the request repeated once.
-- **Actions.** An action in the component library that the chat does not handle itself reaches the page as `onEvent("action", { name, params })`. The model wrote the parameters, so check them.
-- **Document.** `onEvent("doc", { threadId, rev })` says that an app's [shared document](#shared-documents) was loaded or saved.
-- **Context.** What `setContext` was last given goes to the backend with each question, as `context: [{ description, value }]` with the value as JSON.
-- **Replies.** `onEvent("message", { threadId, id })` says that a [person replied](#replies-from-people). While the chat is closed, its button gets a red dot. The chat receives replies from the first time it is opened.
-- **Read-only.** `readOnly` shows one `thread` with nothing to write in or change, e.g. in a Chatwoot dashboard app for the agent. The page only hides the controls: the token you give it must not allow writing either.
-- **Look.** On a phone the chat covers the screen. Set `--oiu-color`, `--oiu-icon-color` and `--oiu-bottom` on the page to change the button.
-- **H5.** Open the app's address directly, e.g. `https://chat.example.com/chess`. `?thread=<id>` opens a conversation, and `&readonly` shows it read-only.
-- **When it fails.** If the chat does not answer within 5 seconds of loading, the button or frame is removed; the reason is in the browser console and in `onEvent("error", reason)`.
-- **Saved chats.** Browsers keep an embedded page's storage apart for each host site, and Safari may clear it. Give the backend a `storage` if conversations must last.
-
-`examples/embed.html` is a page to try it with.
-
-### In an app's WebView
-
-An app or a mini program opens the same address as H5, and has the user sign in with a code that works once:
-
-1. The app asks its own server for a code and opens `https://chat.example.com/chess?thread=<id>&code=<code>`.
-2. The chat takes the code out of the address and sends it to your server: `POST { code }`, which answers `{ token }`. Every request then carries the token as `Authorization: Bearer`.
-3. After a reload, or when a request gets a 401, the same `POST` comes without a code. Set an HttpOnly cookie the first time and go by it.
-
-```tsx
-const send = sessionFetch("https://api.example.com/session"); // src/lib/session.ts
-
-backend: httpBackend({ url: "https://api.example.com/chat", format: openAIResponses, fetch: send }),
-```
-
-Give `restStorage` and `restDocs` the same `fetch`. Embedded in a web page, `sessionFetch` uses the page's `getToken` instead. The server must allow the chat's origin with credentials (CORS) if it is on another one; the cookie then needs `SameSite=None; Secure`, and some WebViews block it, so one origin for both is safer.
-
-- **Back button.** Where the document covers the chat, opening it adds an entry to the browser's history. Let the app's back button go back in the WebView while it can (`canGoBack`), and close it otherwise.
-- **Links** open in a new window: the app decides where they go.
-- **Results** such as a booking go through your server. A mini program receives `postMessage` only when the user leaves or shares the page.
+`/loader.js` puts any of them on a page, as [the package](packages/chat/README.md#on-a-website) describes; the app is `chess`, `clash`, `trip` or empty for the main chat. Other origins that may embed them are listed at build time: `NEXT_PUBLIC_EMBED_ORIGINS=https://shop.example.com,https://www.example.com`. `examples/embed.html` is a page to try it with.
 
 ### Static hosting
 
@@ -288,12 +159,13 @@ Give `restStorage` and `restDocs` the same `fetch`. Embedded in a web page, `ses
 | --- | --- |
 | `src/app/layout.tsx` | Root layout: page metadata, the Inter font and `globals.css`. |
 | `src/app/page.tsx` | The chat page; `/chess`, `/clash` and `/trip` are the same with another app. |
-| `public/loader.js`, `src/lib/host.ts` | The two sides of [embedding](#embed-the-chat): the script on the host page, and the chat it opens. |
-| `src/apps/` | One file per app: its component library, backend, welcome screen and starter prompts. |
+| `public/loader.js`, `src/lib/host.ts` | The two sides of [embedding](packages/chat/README.md#on-a-website): the script on the host page, and the chat it opens. |
+| `src/apps/` | One file per app: its component library, backend, welcome screen and starter prompts. `site.tsx` is what they share. |
+| `packages/chat/` | [The package](packages/chat/README.md): its public entries, documents, the template for new projects and the command that copies it. |
 | `src/lib/chat-app.tsx` | `defineApp`, and the `Chat` that renders any app through `AgentInterface`. |
-| `src/lib/chat-backend.ts`, `chat-format.ts`, `media.ts` | What an app needs from a server; see [Connect your own backend](#connect-your-own-backend). |
-| `src/lib/shared-doc.ts`, `chat-doc.tsx` | [Shared documents](#shared-documents): saving, conflicts and undo; and the chat's side, with the pane and `$doc`. |
-| `src/app/globals.css` | Global CSS reset, and the layout of the chat and the document. |
+| `src/lib/chat-backend.ts`, `chat-format.ts`, `media.ts` | What an app needs from a server (`site-media.ts` is this site's part); see [the backend](packages/chat/docs/backend.md). |
+| `src/lib/shared-doc.ts`, `chat-doc.tsx` | [Shared documents](packages/chat/README.md#a-document-beside-the-chat): saving, conflicts and undo; and the chat's side, with the pane and `$doc`. |
+| `src/lib/chat.css`, `src/app/globals.css` | The layout of the chat and the document; the CSS reset of this site's pages. |
 | `src/app/api/chat/route.ts` | Chat endpoint. Validates the request, forwards the conversation to OpenUI Cloud (or, with `LLM_BASE_URL` or the Ollama variables, to any OpenAI-compatible API with the prompt built here), and streams the response back. |
 | `src/app/api/street-route/route.ts` | Street geometry between stops from OSRM, cached on the server. |
 | `src/app/api/wiki/route.ts` | Wikipedia lookup: the lead photos (and coordinates) of an article, cached on the server. |
@@ -332,6 +204,7 @@ npm test                             # the functions, and every gallery program 
 npm run typecheck
 npm run build
 npm run build:static                 # the same pages without the API routes
+npm run build:package                # the package, into packages/chat/dist
 ```
 
 Then open `/gallery` (`npm run dev`), switch between light and dark, and try it at phone width.
@@ -380,7 +253,7 @@ Fan-made demo, not affiliated with or endorsed by Supercell.
 
 ## Chess coach (`/chess`)
 
-A chat at `/chess` with a playable board beside it. The game is a [shared document](#shared-documents) (`src/lib/chess/document.ts`): the coach sets it up, the user plays on it, and the position checks in the answers recompute on every move without another model call. The coach sees the game as it stands with each question.
+A chat at `/chess` with a playable board beside it. The game is a [shared document](packages/chat/README.md#a-document-beside-the-chat) (`src/lib/chess/document.ts`): the coach sets it up, the user plays on it, and the position checks in the answers recompute on every move without another model call. The coach sees the game as it stands with each question.
 
 - Board modes: `view` (a diagram with arrows and highlights), `free` (move both sides), `computer` (play one side against a small built-in engine at easy, medium or hard) and `line` (play one side of an opening or puzzle solution; the board answers with the other side, rejects wrong moves and can show a hint).
 - Rules: [chess.js](https://github.com/jhlywa/chess.js) checks moves, check, mate and draws. The engine in `src/lib/chess/position.ts` is a short alpha-beta search (material, piece-square tables, captures and checks), good for sparring and hints, not deep analysis.
@@ -391,4 +264,4 @@ A chat at `/chess` with a playable board beside it. The game is a [shared docume
 
 ## Trip planner (`/trip`)
 
-A chat at `/trip` with an itinerary beside it: a map, and the stops of each day, which the user can reorder, move to the next day or remove. It is the second [shared document](#shared-documents), with a shape nothing like a chess game: `src/lib/trip/` and `src/apps/trip.tsx` are all of it.
+A chat at `/trip` with an itinerary beside it: a map, and the stops of each day, which the user can reorder, move to the next day or remove. It is the second [shared document](packages/chat/README.md#a-document-beside-the-chat), with a shape nothing like a chess game: `src/lib/trip/` and `src/apps/trip.tsx` are all of it.
