@@ -6,7 +6,7 @@ import type { ChessDocument } from "./document";
 
 const LEVELS = ["easy", "medium", "hard"] as const;
 
-export function BoardPane({ data, change }: DocViewProps<ChessDocument>) {
+export function BoardPane({ data, change, readOnly }: DocViewProps<ChessDocument>) {
   const fen = data.fen ?? undefined;
   return (
     <div className="ch-pane">
@@ -14,7 +14,7 @@ export function BoardPane({ data, change }: DocViewProps<ChessDocument>) {
         moves={data.moves}
         onMoves={(moves, options) => change({ ...data, moves }, options)}
         fen={fen}
-        mode={data.mode}
+        mode={readOnly ? "view" : data.mode}
         side={data.side}
         level={data.level}
         line={data.line}
@@ -22,7 +22,7 @@ export function BoardPane({ data, change }: DocViewProps<ChessDocument>) {
         highlights={[]}
         canUndo={false}
       />
-      {data.mode === "computer" && (
+      {data.mode === "computer" && !readOnly && (
         <div className="ch-levels" role="radiogroup" aria-label="Engine strength">
           {LEVELS.map((level) => (
             <button key={level} type="button" role="radio" aria-checked={level === data.level} onClick={() => change({ ...data, level })}>

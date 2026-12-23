@@ -6,14 +6,22 @@ import { signedFetch } from "./signed-fetch";
 const VERSION = 1;
 const ANSWER_IN = 10_000;
 
-type HostState = { theme: "light" | "dark"; closable: boolean };
+type HostState = {
+  theme: "light" | "dark";
+  closable: boolean;
+  /** The conversation to open. */
+  thread: string | null;
+  /** Someone else looks at the user's chat: nothing can be sent or changed. The server must not allow it either. */
+  readOnly: boolean;
+};
 type FromHost =
   | { type: "say"; text: string }
+  | { type: "context"; value: unknown }
   | { type: "closable"; value: boolean }
   | { type: "token"; id: number; token?: string | null; failed?: boolean };
 export type HostAction = { name: string; params: unknown };
 
-const embedded = typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).has("embed");
+export const embedded = typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).has("embed");
 
 /**
  * Sites that may hold the chat. A host can speak for the user and pays with this
@@ -24,8 +32,15 @@ export function mayEmbed(origin: string, own: string, list = process.env.NEXT_PU
   return origin === own || listed.includes("*") || (origin !== "null" && listed.includes(origin));
 }
 
-let state: HostState = { theme: "light", closable: false };
-const initial = state;
+const initial: HostState = { theme: "light", closable: false, thread: null, readOnly: false };
+
+/** On its own the page has no host to tell it: ?thread=<id> opens a conversation, &readonly only to look at. */
+export function stateIn(search: string): HostState {
+  const params = new URLSearchParams(search);
+  return { ...initial, thread: params.get("thread") || null, readOnly: params.has("readonly") };
+}
+
+let state = typeof window === "undefined" || embedded ? initial : stateIn(window.location.search);
 const listeners = new Set<() => void>();
 function setState(next: Partial<HostState>) {
   state = { ...state, ...next };
@@ -40,6 +55,10 @@ export const hostState = {
   readOnServer: () => initial,
 };
 
+let context: unknown;
+/** What the host page says the user is looking at, as AG-UI context entries. */
+export const hostContext = () => (context == null ? [] : [{ description: "The page the user is looking at", value: JSON.stringify(context) }]);
+
 let port: MessagePort | undefined;
 let connected = () => {};
 const connection = new Promise<void>((resolve) => { connected = resolve; });
@@ -51,6 +70,7 @@ export function connectHost(say: (text: string) => void): (() => void) | undefin
   if (!embedded) return;
   function onPort({ data }: MessageEvent<FromHost>) {
     if (data.type === "say") say(data.text);
+    if (data.type === "context") context = data.value;
     if (data.type === "closable") setState({ closable: data.value });
     if (data.type === "token") {
       if (data.failed) asked.get(data.id)?.reject(new Error("Could not sign in."));
@@ -67,7 +87,12 @@ export function connectHost(say: (text: string) => void): (() => void) | undefin
     port = ports[0];
     port.onmessage = onPort;
     port.postMessage({ type: "hello" });
-    setState({ theme: data.theme === "dark" ? "dark" : "light", closable: data.closable === true });
+    setState({
+      theme: data.theme === "dark" ? "dark" : "light",
+      closable: data.closable === true,
+      thread: typeof data.thread === "string" && data.thread ? data.thread : null,
+      readOnly: data.readOnly === true,
+    });
     connected();
   }
   window.addEventListener("message", onWindow);
@@ -77,6 +102,7 @@ export function connectHost(say: (text: string) => void): (() => void) | undefin
 
 export const closeInHost = () => port?.postMessage({ type: "close" });
 export const docInHost = (doc: { threadId: string; rev: number }) => port?.postMessage({ type: "doc", doc });
+export const replyInHost = (message: { threadId: string; id: string }) => port?.postMessage({ type: "message", message });
 export const actInHost = (action: HostAction) => port?.postMessage({ type: "action", action });
 
 async function askHost(): Promise<string | null> {

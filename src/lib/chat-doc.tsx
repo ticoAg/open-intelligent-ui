@@ -1,18 +1,18 @@
 "use client";
 
 import {
-  EventType, IconButton, useThread, useThreadList,
-  type AssistantMessage, type ChatLLM, type Message,
+  EventType, IconButton, useThreadList, type ChatLLM, type Message,
 } from "@openuidev/react-ui";
-import { BuiltinActionType, buildMessage, parseMessage, Renderer, type ActionEvent, type Library } from "@openuidev/react-lang";
 import { Redo2, Undo2, X } from "lucide-react";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { useReadOnly } from "./chat-answer";
 import type { BackendLLM } from "./chat-backend";
+import { TextsContext } from "./chat-texts";
 import { docInHost } from "./host";
-import { createDocSession, readSaved, SAVE_DOC, sameData, type DocContent, type DocSession, type DocStore } from "./shared-doc";
+import { createDocSession, readSaved, SAVE_DOC, type DocContent, type DocSession, type DocStore } from "./shared-doc";
 
-/** The page's own controls call change; follow joins a change to the one it answers, for undo. */
-export type DocViewProps<T> = { data: T; change: (next: T, options?: { follow?: boolean }) => boolean };
+/** The page's own controls call change; follow joins a change to the one it answers, for undo. With readOnly, change does nothing: show no controls. */
+export type DocViewProps<T> = { data: T; change: (next: T, options?: { follow?: boolean }) => boolean; readOnly?: boolean };
 
 export type AppDocument<T = unknown> = DocContent<T> & {
   name: string;
@@ -68,17 +68,6 @@ function useDoc(sessions: Sessions, threadId: string) {
   return [session, useSyncExternalStore(session.subscribe, session.read, session.read)] as const;
 }
 
-/** What a click in an answer sends, as the chat's own message does it, but without the document: every question carries that already. */
-export function actionMessage(event: ActionEvent) {
-  const { $doc: _, ...form } = (event.formState ?? {}) as Record<string, unknown>;
-  const details = event.params?.context;
-  const context: unknown[] = [`User clicked: ${event.humanFriendlyMessage}`];
-  if (Object.keys(form).length || details !== undefined) context.push(form);
-  if (details !== undefined) context.push(details);
-  const built = buildMessage({ content: event.humanFriendlyMessage, context });
-  return event.humanFriendlyMessage ? built : built.slice(built.indexOf("\n") + 1);
-}
-
 /** Whether the turn that ends in this answer saved the document. */
 function savedDoc(messages: Message[], id: string) {
   const end = messages.findIndex((m) => m.id === id);
@@ -90,78 +79,49 @@ function savedDoc(messages: Message[], id: string) {
 
 const PaneOpen = createContext<{ open: boolean; setOpen: (open: boolean) => void }>({ open: false, setOpen() {} });
 
-/** Whether the document covers the chat, where there is no room for both. */
-export function DocPaneProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <PaneOpen value={useMemo(() => ({ open, setOpen }), [open])}>{children}</PaneOpen>;
-}
-
-type Parts = { document: AppDocument; sessions: Sessions; library: Library; onAction: (event: ActionEvent) => void };
+const isPaneEntry = (state: unknown) => !!(state as { oiuDoc?: boolean } | null)?.oiuDoc;
 
 /**
- * The assistant message with the document as $doc. The chat's own component
- * saves every $variable into the message; the document must stay out of it,
- * or an old answer would put its old document over the current one.
+ * Whether the document covers the chat, where there is no room for both. Opening
+ * it adds an entry to the browser's history, so that a phone's back button, in a
+ * browser or a WebView, returns to the chat instead of leaving it.
  */
-export function docAnswer(parts: Parts) {
-  return function DocAnswer({ message, isStreaming = false }: { message: AssistantMessage; isStreaming?: boolean }) {
-    const threadId = useThreadList((s) => s.selectedThreadId);
-    return threadId && message.content ? <Answer {...parts} threadId={threadId} message={message} isStreaming={isStreaming} /> : null;
-  };
+export function DocPaneProvider({ children }: { children: ReactNode }) {
+  const [open, setShown] = useState(false);
+  const leaving = useRef(false); // going back takes a moment, and a second time would leave the chat
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => {
+      leaving.current = false;
+      setShown(isPaneEntry(event.state));
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const setOpen = useCallback((next: boolean) => {
+    if (next === isPaneEntry(window.history.state)) setShown(next);
+    else if (next) {
+      window.history.pushState({ ...window.history.state, oiuDoc: true }, "");
+      setShown(true);
+    } else if (!leaving.current) {
+      leaving.current = true;
+      window.history.back(); // popstate closes it
+    }
+  }, []);
+  return <PaneOpen value={useMemo(() => ({ open, setOpen }), [open, setOpen])}>{children}</PaneOpen>;
 }
 
-function Answer({ document, sessions, library, onAction, threadId, message, isStreaming }: Parts & { threadId: string; message: AssistantMessage; isStreaming: boolean }) {
-  const [session, { data }] = useDoc(sessions, threadId);
+/** Under the answer that saved the document, where it has no room beside the chat. */
+export function OpenDoc({ document, messages, id }: { document: AppDocument; messages: Message[]; id: string }) {
   const { setOpen } = use(PaneOpen);
-  const processMessage = useThread((s) => s.processMessage);
-  const updateMessage = useThread((s) => s.updateMessage);
-  const saved = useThread((s) => savedDoc(s.messages, message.id));
-  const [refused, setRefused] = useState(0);
-
-  const { content, context, attributes } = useMemo(() => parseMessage(message.content ?? "", { streaming: isStreaming }), [message.content, isStreaming]);
-  const own = useMemo(() => (Array.isArray(context) && context[0] && typeof context[0] === "object" ? (context[0] as Record<string, unknown>) : {}), [context]);
-  const initialState = useMemo(() => ({ ...own, $doc: data }), [own, data]);
-
-  // The renderer reports all its variables on any change. Only a $doc other than
-  // the one it was given is an edit; it may still hold the one before that.
-  const given = useRef<unknown>(undefined);
-  useEffect(() => { given.current = data; }, [data]);
-
-  const onStateUpdate = useCallback((state: Record<string, unknown>) => {
-    const { $doc, ...rest } = state;
-    if ($doc !== undefined && !sameData($doc, given.current)) {
-      given.current = $doc;
-      if (!session.change($doc)) setRefused((n) => n + 1); // start over from the valid document
-    }
-    if (sameData(rest, own)) return;
-    updateMessage({ ...message, content: buildMessage({ content, attributes, context: Object.keys(rest).length ? [rest] : undefined }) });
-  }, [session, own, updateMessage, message, content, attributes]);
-
-  const act = useCallback((event: ActionEvent) => {
-    const url = event.params?.url;
-    if (event.type === BuiltinActionType.ContinueConversation) void processMessage({ role: "user", content: actionMessage(event) });
-    else if (event.type === BuiltinActionType.OpenUrl) { if (typeof url === "string") window.open(url, "_blank"); }
-    else onAction(event);
-  }, [processMessage, onAction]);
-
-  return (
-    <div className="openui-shell-thread-message-assistant openui-shell-thread-message-assistant--without-logo">
-      <div className="openui-shell-thread-message-assistant__content">
-        {content && (
-          <Renderer key={refused} response={content} library={library} isStreaming={isStreaming} initialState={initialState} onStateUpdate={onStateUpdate} onAction={act} />
-        )}
-        {saved && (
-          <button type="button" className="doc-open" onClick={() => setOpen(true)}>
-            {document.icon}
-            {document.name}
-          </button>
-        )}
-      </div>
-    </div>
+  return savedDoc(messages, id) && (
+    <button type="button" className="doc-open" onClick={() => setOpen(true)}>
+      {document.icon}
+      {document.name}
+    </button>
   );
 }
 
-type Side = Pick<Parts, "document" | "sessions">;
+type Side = { document: AppDocument; sessions: Sessions };
 
 /** Opens the document where it has no room beside the chat; hidden by CSS elsewhere. */
 export function DocToggle({ document, sessions }: Side) {
@@ -172,38 +132,46 @@ export function DocToggle({ document, sessions }: Side) {
 function Toggle({ document, sessions, threadId }: Side & { threadId: string }) {
   const [, { rev }] = useDoc(sessions, threadId);
   const { setOpen } = use(PaneOpen);
-  return rev > 0 && <IconButton className="doc-toggle" size="medium" variant="tertiary" icon={document.icon} aria-label={`Open ${document.name}`} onClick={() => setOpen(true)} />;
+  return rev > 0 && <IconButton className="doc-toggle" size="medium" variant="tertiary" icon={document.icon} aria-label={document.name} onClick={() => setOpen(true)} />;
 }
 
 /** The document beside the chat, from its first save on. */
 export function DocPane({ document, sessions }: Side) {
   const threadId = useThreadList((s) => s.selectedThreadId);
   const { setOpen } = use(PaneOpen);
-  useEffect(() => setOpen(false), [threadId, setOpen]);
+  useEffect(() => setOpen(false), [threadId, setOpen]); // also after a reload with it open
   return threadId ? <Pane key={threadId} document={document} sessions={sessions} threadId={threadId} /> : null;
 }
+
+const refuse = () => false;
 
 function Pane({ document, sessions, threadId }: Side & { threadId: string }) {
   const [session, { rev, data, canUndo, canRedo, notice }] = useDoc(sessions, threadId);
   const { open, setOpen } = use(PaneOpen);
+  const texts = use(TextsContext);
+  const readOnly = useReadOnly();
   useEffect(() => { if (rev) docInHost({ threadId, rev }); }, [threadId, rev]);
   if (!rev) return null;
   const View = document.view;
   return (
     <section className="doc-pane" data-open={open || undefined} aria-label={document.name}>
       <header>
-        <IconButton size="small" variant="tertiary" icon={<Undo2 size="1em" />} aria-label="Undo" disabled={!canUndo} onClick={session.undo} />
-        <IconButton size="small" variant="tertiary" icon={<Redo2 size="1em" />} aria-label="Redo" disabled={!canRedo} onClick={session.redo} />
-        <IconButton className="doc-close" size="small" variant="tertiary" icon={<X size="1em" />} aria-label="Back to the chat" onClick={() => setOpen(false)} />
+        {!readOnly && (
+          <>
+            <IconButton size="small" variant="tertiary" icon={<Undo2 size="1em" />} aria-label={texts.undo} disabled={!canUndo} onClick={session.undo} />
+            <IconButton size="small" variant="tertiary" icon={<Redo2 size="1em" />} aria-label={texts.redo} disabled={!canRedo} onClick={session.redo} />
+          </>
+        )}
+        <IconButton className="doc-close" size="small" variant="tertiary" icon={<X size="1em" />} aria-label={texts.backToChat} onClick={() => setOpen(false)} />
       </header>
       {notice && (
         <p className="doc-notice" role="status">
-          {notice === "replaced" ? "A newer version replaced yours. Undo brings yours back." : "Your last change is not saved."}
-          {notice === "unsaved" && <button type="button" onClick={session.retry}>Try again</button>}
+          {notice === "replaced" ? texts.replaced : texts.unsaved}
+          {notice === "unsaved" && <button type="button" onClick={session.retry}>{texts.tryAgain}</button>}
         </p>
       )}
       <div className="doc-view">
-        <View data={data} change={session.change} />
+        <View data={data} change={readOnly ? refuse : session.change} readOnly={readOnly} />
       </div>
     </section>
   );

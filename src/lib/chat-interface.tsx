@@ -4,8 +4,10 @@ import {
   EventType, GenUIUserMessage, TimelineEntry, useThread,
   type ChatLLM, type StreamProtocolAdapter, type ToolActivity, type UserMessage,
 } from "@openuidev/react-ui";
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
+import { defaultTexts, TextsContext } from "./chat-texts";
+import { outgoing } from "./replies";
 import { createReasoning, noReasoning, traceSteps } from "./trace";
 
 // The SDK sends the same user message object it renders. Keep the reasoning
@@ -48,6 +50,7 @@ function ToolStep({ activity, live }: { activity: ToolActivity; live: boolean })
 }
 
 function QuestionWithTrace({ message }: { message: UserMessage }) {
+  const texts = use(TextsContext);
   const store = reasoningFor(message);
   const notes = useSyncExternalStore(store.subscribe, store.read, () => noReasoning);
   const messages = useThread((s) => s.messages);
@@ -62,8 +65,8 @@ function QuestionWithTrace({ message }: { message: UserMessage }) {
     <>
       <GenUIUserMessage message={message} />
       {steps.length > 0 && (
-        <details className="chat-trace" open={working} data-working={working || undefined} lang="zh-CN">
-          <summary>{working ? "正在思考…" : "思考过程"}</summary>
+        <details className="chat-trace" open={working} data-working={working || undefined} lang={texts.thought === defaultTexts.thought ? "zh-CN" : undefined}>
+          <summary>{working ? texts.thinking : texts.thought}</summary>
           <div>
             {steps.map((step) =>
               step.type === "tool" ? (
@@ -88,6 +91,7 @@ type ReasoningStore = ReturnType<typeof createReasoning>;
 function withTrace(adapter: StreamProtocolAdapter, storeOf: (response: Response) => ReasoningStore | undefined): StreamProtocolAdapter {
   return {
     async *parse(response) {
+      if (response.status === 204) return; // taken, but nobody answers now: a person may later
       const store = storeOf(response);
       for await (const event of adapter.parse(response)) {
         if (event.type === EventType.REASONING_MESSAGE_CONTENT) {
@@ -107,7 +111,7 @@ export function chatInterface(backend: ChatLLM, library: PreviewLibrary) {
   const llm: ChatLLM = {
     streamProtocol: withPreviews(withTrace(backend.streamProtocol, (response) => asked.get(response)), library),
     async send(params) {
-      const messages = params.messages.map((message) =>
+      const messages = outgoing(params.messages).map((message) =>
         message.role === "assistant" && message.content ? { ...message, content: withoutPreviews(message.content) } : message,
       );
       const response = await backend.send({ ...params, messages });

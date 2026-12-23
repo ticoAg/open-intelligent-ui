@@ -34,6 +34,10 @@
       background: var(--oiu-color, #111); color: var(--oiu-icon-color, #fff); box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
     }
     .button:focus-visible { outline: 3px solid var(--oiu-color, #111); outline-offset: 3px; }
+    .button.unread::after {
+      content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%;
+      background: #e5484d; box-shadow: 0 0 0 2px #fff;
+    }
     .button svg { grid-area: 1 / 1; width: 26px; height: 26px; }
     .button[aria-expanded="true"] svg:first-child, .button[aria-expanded="false"] svg:last-child { visibility: hidden; }
     [hidden] { display: none !important; }
@@ -68,11 +72,13 @@
    * target: an element (or selector) the chat fills; a button in the corner when left out.
    * getToken: returns, or resolves to, the token sent with every request; called again when the server answers 401.
    * theme: "light" (default) or "dark".
+   * thread: the id of the conversation to open.
+   * readOnly: shows the chat without a way to write in it or change it.
    * onEvent(name, data): "open", "close", "error" (a reason), "doc" (the shared document was
-   * loaded or saved: { threadId, rev }) and "action" (what an answer asked the page to do: the model wrote it, so
+   * loaded or saved: { threadId, rev }), "message" (someone replied: { threadId, id }) and "action" (what an answer asked the page to do: the model wrote it, so
    * check it like any other input).
    */
-  function mount({ app = "", target, getToken, theme = "light", onEvent = () => {} } = {}) {
+  function mount({ app = "", target, getToken, theme = "light", thread, readOnly = false, onEvent = () => {} } = {}) {
     if (!/^[\w-]*$/.test(app)) throw new Error(`OIU: "${app}" is not an app name`);
     const parent = typeof target === "string" ? document.querySelector(target) : target;
     if (target !== undefined && !parent) throw new Error(`OIU: no element matches ${target}`);
@@ -106,6 +112,7 @@
     let port;
     let timer;
     let removed = false;
+    let context; // what the user is looking at
     const waiting = []; // messages from before the chat was connected
 
     const closable = () => widget && PHONE.matches;
@@ -122,10 +129,15 @@
       if (data.type === "hello") {
         clearTimeout(timer);
         panel.classList.add("ready");
+        if (context !== undefined) port.postMessage({ type: "context", value: context });
         for (const message of waiting.splice(0)) port.postMessage(message);
       }
       if (data.type === "close" && widget) close();
       if (data.type === "doc") onEvent("doc", data.doc);
+      if (data.type === "message") {
+        if (panel.hidden) button.classList.add("unread");
+        onEvent("message", data.message);
+      }
       if (data.type === "action") onEvent("action", data.action);
       if (data.type === "token") {
         const from = port;
@@ -151,7 +163,7 @@
       port?.close();
       port = channel.port1;
       port.onmessage = receive;
-      frame.contentWindow.postMessage({ type: "oiu:init", version: VERSION, theme, closable: closable() }, base.origin, [channel.port2]);
+      frame.contentWindow.postMessage({ type: "oiu:init", version: VERSION, theme, thread, readOnly, closable: closable() }, base.origin, [channel.port2]);
     }
 
     function load() {
@@ -197,6 +209,7 @@
       if (removed || !widget || !panel.hidden) return;
       load();
       panel.hidden = false;
+      button.classList.remove("unread");
       button.setAttribute("aria-expanded", "true");
       button.setAttribute("aria-label", "Close chat");
       fit();
@@ -249,6 +262,11 @@
       say(text) {
         open();
         send({ type: "say", text: String(text) });
+      },
+      /** Any JSON that says what the user is looking at. It goes to the backend with each question from now on. */
+      setContext(value) {
+        context = JSON.parse(JSON.stringify(value ?? null));
+        if (panel.classList.contains("ready")) port.postMessage({ type: "context", value: context });
       },
     };
   }

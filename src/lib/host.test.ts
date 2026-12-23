@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mayEmbed } from "./host";
+import { mayEmbed, stateIn } from "./host";
 import { signedFetch } from "./signed-fetch";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -16,6 +16,16 @@ describe("sites that may embed the chat", () => {
     ["null", "null", false], // a sandboxed page or a file
   ])("%s with the list %j: %s", (origin, list, allowed) => {
     expect(mayEmbed(origin, chat, list)).toBe(allowed);
+  });
+});
+
+describe("a page opened on its own", () => {
+  it.each([
+    ["", null, false],
+    ["?thread=a%20b&readonly", "a b", true],
+    ["?thread=&readonly=1", null, true],
+  ])("%s", (search, thread, readOnly) => {
+    expect(stateIn(search)).toEqual({ theme: "light", closable: false, thread, readOnly });
   });
 });
 
