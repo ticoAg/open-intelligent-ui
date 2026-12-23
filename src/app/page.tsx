@@ -37,7 +37,11 @@ const starters = [
   { displayText: "Jam in a drum lab", prompt: "Make a drum lab I can play: a 16-step sequencer with tempo, swing and a few performance pads", icon: <Drum size={16} /> },
 ];
 
-const toolLabels = { read_page: { running: "Reading a page", done: "Read a page", failed: "Couldn't read the page" } };
+// Shown among the reasoning, whose labels are Chinese too.
+const toolLabels = {
+  web_search: { running: "正在搜索网页", done: "已搜索网页", failed: "搜索失败" },
+  read_page: { running: "正在阅读网页", done: "已阅读网页", failed: "网页读取失败" },
+};
 
 const chat = chatInterface("/api/chat", library);
 

@@ -121,10 +121,10 @@ export async function* runAgent(reply: AsyncIterable<ChatCompletionChunk>, agent
       throw new Error("The model returned an empty answer. Try again.");
     } else {
       mustAnswer = true;
+      if (reasoningContent) yield { type: reasoningDelta, item_id: run, delta: "\n\n" }; // no call separates it from the next
     }
     if (mustAnswer) messages.push({ role: "user", content: ANSWER_NOW });
     reply = await agent.ask(messages, !mustAnswer);
-    if (reasoningContent) yield { type: reasoningDelta, item_id: run, delta: "\n\n" };
   }
   yield { type: "response.completed" };
 }
