@@ -1,6 +1,8 @@
 import { hasAllowedOrigin } from "@/lib/same-origin";
+import { createDocTool, docIn, withDoc } from "./agent/doc-tool";
 import { runAgent, type AgentTool } from "./agent/run";
 import { createWebTools, webInstructions, webSearchEnabled } from "./agent/web-tools";
+import type { DocContent, SharedDoc } from "./shared-doc";
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import type { PromptOptions } from "@openuidev/react-lang";
 import OpenAI from "openai";
@@ -23,6 +25,9 @@ import type { ResponseInputItem } from "openai/resources/responses/responses";
 //
 // On the direct path the main chat can also search the web (agent/). Neither gets
 // an image search tool: SearchImage finds its own photo for its query.
+//
+// An app with a shared document needs the model to call save_doc, which runs here,
+// so on Cloud it also goes through Chat Completions, which Gateway serves too.
 
 // Low effort answers about five times sooner with the same quality of UI;
 // LLM_REASONING_EFFORT=default sends no effort at all (the model's own default).
@@ -109,11 +114,9 @@ export async function withReasoningSummary(ask: (summary: boolean) => Promise<Cl
   })();
 }
 
-/** Answers through Chat Completions, with the web tools if asked. Rejects if the first request does. */
-async function answerDirectly(api: OpenAI, model: string, instructions: string, conversation: ChatCompletionMessageParam[], webSearch: boolean, signal: AbortSignal) {
-  const userText = conversation.filter((m) => m.role === "user").map((m) => m.content).join("\n");
-  const tools: AgentTool[] = webSearch ? createWebTools(userText) : [];
-  const messages: ChatCompletionMessageParam[] = [{ role: "system", content: instructions + (webSearch ? webInstructions(new Date()) : "") }, ...conversation];
+/** Answers through Chat Completions, with these tools. Rejects if the first request does. */
+async function answerDirectly(api: OpenAI, model: string, instructions: string, conversation: ChatCompletionMessageParam[], tools: AgentTool[], signal: AbortSignal) {
+  const messages: ChatCompletionMessageParam[] = [{ role: "system", content: instructions }, ...conversation];
   const ask = (history: ChatCompletionMessageParam[], mayUseTools: boolean) =>
     api.chat.completions.create(
       {
@@ -134,8 +137,14 @@ async function answerDirectly(api: OpenAI, model: string, instructions: string, 
   return runAgent(await ask(messages, true), tools.length ? { messages, tools, signal, ask } : undefined);
 }
 
+/** The latest question with the shared document in front of it. */
+function askAbout(conversation: ChatCompletionMessageParam[], doc: SharedDoc): ChatCompletionMessageParam[] {
+  const last = conversation.findLastIndex((m) => m.role === "user");
+  return conversation.map((m, i) => (i === last ? { role: "user", content: withDoc(m.content as string, doc) } : m));
+}
+
 /** A POST handler that answers with the given library spec and prompt options. */
-export function createChatHandler(librarySpec: LibrarySpec, promptOptions: PromptOptions, { webSearch = false } = {}) {
+export function createChatHandler(librarySpec: LibrarySpec, promptOptions: PromptOptions, { webSearch = false, document }: { webSearch?: boolean; document?: DocContent } = {}) {
   const backend = direct
     ? {
         kind: "direct" as const,
@@ -175,9 +184,11 @@ export function createChatHandler(librarySpec: LibrarySpec, promptOptions: Promp
     }
     let input: ResponseInputItem[] | null;
     let sessionId: string | null = null;
+    let doc: SharedDoc | null = null;
     try {
-      const body = JSON.parse(raw) as { messages?: unknown; threadId?: unknown };
+      const body = JSON.parse(raw) as { messages?: unknown; threadId?: unknown; doc?: unknown };
       input = toInput(body.messages);
+      doc = document ? docIn(body.doc, document) : null;
       sessionId = sessionIdOf(body.threadId);
     } catch {
       input = null;
@@ -189,8 +200,15 @@ export function createChatHandler(librarySpec: LibrarySpec, promptOptions: Promp
     let events: AsyncIterable<unknown>;
     try {
       const api = (client ??= backend.connect());
+      let conversation = toChatMessages(input);
+      const searches = webSearch && backend.kind === "direct" && webSearchEnabled();
+      const tools: AgentTool[] = searches ? createWebTools(conversation.filter((m) => m.role === "user").map((m) => m.content).join("\n")) : [];
+      if (document && doc) {
+        tools.push(createDocTool(document, doc));
+        conversation = askAbout(conversation, doc);
+      }
       events =
-        backend.kind === "cloud"
+        backend.kind === "cloud" && !document
           ? await withReasoningSummary((summary) =>
               api.responses.create(
                 {
@@ -210,7 +228,7 @@ export function createChatHandler(librarySpec: LibrarySpec, promptOptions: Promp
                 },
               ),
             )
-          : await answerDirectly(api, backend.model, backend.instructions, toChatMessages(input), webSearch && webSearchEnabled(), req.signal);
+          : await answerDirectly(api, backend.model, backend.instructions + (searches ? webInstructions(new Date()) : ""), conversation, tools, req.signal);
     } catch (err) {
       // Surface upstream failures (bad key, unknown model, server not running) as an HTTP error.
       const e = err as { status?: number; message?: string };

@@ -7,9 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "generate": "openui generate src/lib/library.ts --spec --out src/generated/spec.json && openui generate src/lib/coach/library.ts --spec --out src/generated/coach-spec.json && openui generate src/lib/chess/library.ts --spec --out src/generated/chess-spec.json",
+    "generate": "openui generate src/lib/library.ts --spec --out src/generated/spec.json && openui generate src/lib/coach/library.ts --spec --out src/generated/coach-spec.json && openui generate src/lib/chess/library.ts --spec --out src/generated/chess-spec.json && openui generate src/lib/trip/library.ts --spec --out src/generated/trip-spec.json && vitest run src/lib/agent/doc-tool.test.ts -u",
     "generate:apiKey": "openui generate-api-key",
-    "prompt": "openui generate src/lib/library.ts --out src/generated/system-prompt.txt --prompt-options promptOptions && openui generate src/lib/library.ts --out src/generated/dashboard-system-prompt.txt --prompt-options dashboardPromptOptions && rm -f src/generated/*system-prompt.spec.json && openui generate src/lib/coach/library.ts --out src/generated/coach-system-prompt.txt --prompt-options coachPromptOptions && rm -f src/generated/*system-prompt.spec.json && openui generate src/lib/chess/library.ts --out src/generated/chess-system-prompt.txt --prompt-options chessPromptOptions && rm -f src/generated/*system-prompt.spec.json",
+    "prompt": "openui generate src/lib/library.ts --out src/generated/system-prompt.txt --prompt-options promptOptions && openui generate src/lib/library.ts --out src/generated/dashboard-system-prompt.txt --prompt-options dashboardPromptOptions && rm -f src/generated/*system-prompt.spec.json && openui generate src/lib/coach/library.ts --out src/generated/coach-system-prompt.txt --prompt-options coachPromptOptions && rm -f src/generated/*system-prompt.spec.json && openui generate src/lib/chess/library.ts --out src/generated/chess-system-prompt.txt --prompt-options chessPromptOptions && rm -f src/generated/*system-prompt.spec.json && openui generate src/lib/trip/library.ts --out src/generated/trip-system-prompt.txt --prompt-options tripPromptOptions && rm -f src/generated/*system-prompt.spec.json",
     "dev": "next dev",
     "build": "next build",
     "build:static": "OAI_STATIC=1 next build",
@@ -40,6 +40,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "happy-dom": "^21.0.4",
     "typescript": "^5",
     "vitest": "^4.1.11"
   },

@@ -76,6 +76,7 @@ export function connectHost(say: (text: string) => void): (() => void) | undefin
 }
 
 export const closeInHost = () => port?.postMessage({ type: "close" });
+export const docInHost = (doc: { threadId: string; rev: number }) => port?.postMessage({ type: "doc", doc });
 export const actInHost = (action: HostAction) => port?.postMessage({ type: "action", action });
 
 async function askHost(): Promise<string | null> {

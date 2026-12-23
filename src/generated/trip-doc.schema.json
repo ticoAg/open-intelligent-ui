@@ -1,0 +1,66 @@
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "E.g. \"Four days in Kyoto\""
+    },
+    "days": {
+      "maxItems": 30,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Its area or theme, without the day number, e.g. \"Gion and Higashiyama\""
+          },
+          "stops": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "time": {
+                  "description": "Start, e.g. \"09:30\"",
+                  "type": "string"
+                },
+                "note": {
+                  "description": "One short line: why, or what to know",
+                  "type": "string"
+                },
+                "lat": {
+                  "description": "With lng, puts the stop on the map; leave both out if unsure",
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                },
+                "lng": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "stops"
+        ]
+      },
+      "description": "In order; stops in the order they are visited"
+    }
+  },
+  "required": [
+    "title",
+    "days"
+  ]
+}

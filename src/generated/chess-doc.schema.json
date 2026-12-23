@@ -1,0 +1,61 @@
+{
+  "type": "object",
+  "properties": {
+    "moves": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The moves played so far in SAN, from fen. [] for a new game."
+    },
+    "mode": {
+      "default": "free",
+      "description": "computer: the user plays side and the built-in engine answers. line: the user must play side's moves of line. free: the user moves both sides. view: nobody moves.",
+      "type": "string",
+      "enum": [
+        "free",
+        "computer",
+        "line",
+        "view"
+      ]
+    },
+    "side": {
+      "default": "white",
+      "description": "The user's side; the board is seen from it.",
+      "type": "string",
+      "enum": [
+        "white",
+        "black"
+      ]
+    },
+    "level": {
+      "default": "medium",
+      "description": "The engine's strength in computer mode.",
+      "type": "string",
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    },
+    "line": {
+      "default": [],
+      "description": "In line mode, the full line in SAN from fen, both sides' moves.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "fen": {
+      "default": null,
+      "description": "The start position; null for the normal one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "moves"
+  ]
+}

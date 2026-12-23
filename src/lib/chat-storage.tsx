@@ -4,6 +4,7 @@ import { useThread, useThreadList, type Message, type Thread } from "@openuidev/
 import { useEffect } from "react";
 import { withoutPreviews } from "./answer-preview";
 import type { ThreadStore } from "./chat-backend";
+import { DocConflict, readDoc, type DocStore } from "./shared-doc";
 
 // Threads and their messages in the browser's localStorage, so a conversation
 // survives switching threads and reloading the page. Assistant messages keep
@@ -17,6 +18,7 @@ import type { ThreadStore } from "./chat-backend";
 const VERSION = "v2";
 const threadsKey = (prefix: string) => `${prefix}:${VERSION}:threads`;
 const messagesKeyFor = (prefix: string) => (id: string) => `${prefix}:${VERSION}:messages:${id}`;
+const docKeyFor = (prefix: string) => (id: string) => `${prefix}:${VERSION}:doc:${id}`;
 const MAX_THREADS = 50;
 
 // "oiu:threads", "oiu:messages:<id>" (before versions) or "oiu:v1:..." -> removed
@@ -56,6 +58,11 @@ export function localChatStorage(prefix: string): ThreadStore {
   deleteOlderChats(prefix);
   const THREADS = threadsKey(prefix);
   const messagesKey = messagesKeyFor(prefix);
+  const docKey = docKeyFor(prefix);
+  const forget = (id: string) => {
+    localStorage.removeItem(messagesKey(id));
+    localStorage.removeItem(docKey(id));
+  };
   return {
     thread: {
       async listThreads() {
@@ -64,7 +71,7 @@ export function localChatStorage(prefix: string): ThreadStore {
       async createThread(firstMessage) {
         const thread: Thread = { id: crypto.randomUUID(), title: titleOf(firstMessage as Message), createdAt: new Date().toISOString() };
         const threads = [thread, ...read<Thread[]>(THREADS, [])];
-        for (const old of threads.slice(MAX_THREADS)) localStorage.removeItem(messagesKey(old.id));
+        for (const old of threads.slice(MAX_THREADS)) forget(old.id);
         write(THREADS, threads.slice(0, MAX_THREADS));
         write(messagesKey(thread.id), [firstMessage]);
         return thread;
@@ -79,11 +86,28 @@ export function localChatStorage(prefix: string): ThreadStore {
       async deleteThread(id) {
         write(THREADS, read<Thread[]>(THREADS, []).filter((t) => t.id !== id));
         try {
-          localStorage.removeItem(messagesKey(id));
+          forget(id);
         } catch {}
       },
     },
     saveMessages: (threadId, messages) => write(messagesKey(threadId), messages),
+  };
+}
+
+/** Each thread's shared document, next to its messages. */
+export function localDocs(prefix: string): DocStore {
+  const key = docKeyFor(prefix);
+  const load = (threadId: string) => readDoc(read<unknown>(key(threadId), null));
+  return {
+    load: async (threadId) => load(threadId),
+    async save(threadId, data, baseRev) {
+      const latest = load(threadId); // another tab may have saved
+      if (latest && latest.rev !== baseRev) throw new DocConflict(latest);
+      const doc = { rev: baseRev + 1, data };
+      write(key(threadId), doc);
+      return doc;
+    },
+    keep: (threadId, doc) => write(key(threadId), doc),
   };
 }
 

@@ -1,0 +1,21 @@
+.trip { display: flex; flex-direction: column; gap: 18px; }
+.trip h2 { font-size: 20px; }
+.trip h2, .trip-day { font-variation-settings: var(--openui-font-variation-medium); }
+.trip section { transition: opacity 150ms; }
+.trip section[data-dim] { opacity: 0.45; }
+.trip-day { display: flex; gap: 10px; width: 100%; padding: 6px 0; text-align: left; }
+.trip-day > span { color: var(--openui-text-neutral-secondary); white-space: nowrap; }
+.trip ol { list-style: none; }
+.trip li { display: flex; align-items: flex-start; gap: 4px; border-radius: 10px; }
+.trip li[data-selected] { background: var(--openui-sunk); }
+.trip-stop { display: flex; flex: 1; gap: 10px; min-width: 0; padding: 8px; text-align: left; }
+.trip-stop time { flex: 0 0 42px; color: var(--openui-text-neutral-secondary); font-variant-numeric: tabular-nums; }
+.trip-stop small { display: block; font-size: 13px; color: var(--openui-text-neutral-secondary); }
+.trip-tools { display: flex; padding: 5px 4px 0 0; color: var(--openui-text-neutral-secondary); }
+.trip-tools button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
+.trip-tools button:hover:not(:disabled) { background: var(--openui-sunk); }
+.trip-tools button:disabled { opacity: 0.3; cursor: default; }
+@media (hover: hover) {
+  .trip-tools { opacity: 0; }
+  .trip li:hover .trip-tools, .trip-tools:focus-within { opacity: 1; }
+}

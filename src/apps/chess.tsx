@@ -1,8 +1,10 @@
-import { BookOpen, Bot, Crown, Puzzle, Swords, Target } from "lucide-react";
+import { BookOpen, Bot, Crown, Grid3x3, Puzzle, Swords, Target } from "lucide-react";
 import { apiUrl } from "@/lib/base-path";
 import { defineApp } from "@/lib/chat-app";
 import { httpBackend } from "@/lib/chat-backend";
 import { openAIResponses } from "@/lib/chat-format";
+import { BoardPane } from "@/lib/chess/board-pane";
+import { chessDocument } from "@/lib/chess/document";
 import { chessLibrary } from "@/lib/chess/library";
 import { siteMedia } from "@/lib/media";
 
@@ -11,6 +13,7 @@ export const chess = defineApp({
   name: "Chess Coach",
   welcome: "What shall we work on today?",
   library: chessLibrary,
+  document: { ...chessDocument, name: "Board", icon: <Grid3x3 size="1em" />, view: BoardPane },
   backend: httpBackend({ url: apiUrl("/api/chess"), format: openAIResponses, media: siteMedia }),
   starters: [
     { displayText: "Learn the Italian", prompt: "Teach me the Italian Game as White, move by move", icon: <BookOpen size={16} /> },
