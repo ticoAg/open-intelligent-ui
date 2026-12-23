@@ -2,7 +2,7 @@ import type { ChatCompletionChunk } from "openai/resources/chat/completions";
 import { describe, expect, it } from "vitest";
 import { runAgent } from "./agent/run";
 import { withReasoningSummary } from "./chat-handler";
-import { observeReasoning, reasoningDelta, reasoningText } from "./reasoning";
+import { reasoningDelta, reasoningText } from "./reasoning";
 
 describe("streamed reasoning", () => {
   it("selects one plaintext representation and skips opaque or malformed fields", () => {
@@ -30,31 +30,6 @@ describe("streamed reasoning", () => {
       "response.output_text.delta", "response.output_text.done", "response.completed",
     ]);
     expect(events.at(-2)).toMatchObject({ text: "answer!" });
-  });
-
-  it("observes split UTF-8 and batched SSE events without changing the adapter input", async () => {
-    const source = [
-      'data: {"type":"response.reasoning_text.delta","delta":"路线"}\r\n\r\n',
-      'data: {"type":"response.output_text.delta","delta":"answer"}\n\n',
-      'data: {"type":"response.reasoning_text.delta","delta":42}\n\n',
-      'data: {"type":"response.output_item.added","item":{"type":"message","id":"m"}}\n\n',
-      'data: {"type":"response.output_item.added","item":{"type":"function_call","id":"i","call_id":"c"}}\n\n',
-      'data: {"type":"response.output_item.added","item":{"type":"function_call_output","call_id":"c"}}\n\n',
-      'data: response.reasoning.invalid\n\n',
-      'data: {"type":"response.reasoning_summary_text.delta","delta":"摘要"}',
-    ].join("");
-    const bytes = new TextEncoder().encode(source);
-    const seen: string[] = [];
-    const stream = new ReadableStream({
-      start(controller) {
-        const split = bytes.findIndex((b) => b > 127) + 1;
-        controller.enqueue(bytes.slice(0, split));
-        controller.enqueue(bytes.slice(split));
-        controller.close();
-      },
-    }).pipeThrough(observeReasoning((text) => seen.push(text), (id) => seen.push(`call ${id}`)));
-    expect(await new Response(stream).text()).toBe(source);
-    expect(seen).toEqual(["路线", "call c", "摘要"]);
   });
 
   it("asks again without a summary only when the summary is what was refused", async () => {

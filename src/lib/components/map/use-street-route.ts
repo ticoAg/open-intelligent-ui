@@ -1,30 +1,38 @@
 import { useEffect, useState } from "react";
-import { withBase } from "../../base-path";
+import { useMedia, type MediaSource } from "../../media";
 import { coordinate, type LatLng } from "./map-utils";
 
-const cache = new Map<string, LatLng[]>();
+const caches = new WeakMap<MediaSource, Map<string, LatLng[]>>();
+function cacheOf(media: MediaSource) {
+  const cache = caches.get(media) ?? new Map<string, LatLng[]>();
+  caches.set(media, cache);
+  return cache;
+}
 
 /**
- * Street geometry for a "lng,lat;lng,lat" key from /api/street-route, fetched in
- * the background so the answer never waits for a map service.
+ * Street geometry for a "lng,lat;lng,lat" key from the chat's media source,
+ * fetched in the background so the answer never waits for a map service.
  * Returns points, `null` when routing failed, or `undefined` while loading.
  */
 export function useStreetRoute(routingKey: string, enabled: boolean): LatLng[] | null | undefined {
+  const media = useMedia();
   const [result, setResult] = useState<{ key: string; points: LatLng[] | null } | null>(null);
   useEffect(() => {
-    if (!enabled || !routingKey.includes(";") || cache.has(routingKey)) return;
+    if (!media || !enabled || !routingKey.includes(";") || cacheOf(media).has(routingKey)) return;
+    const cache = cacheOf(media);
     const controller = new AbortController();
     let active = true;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const debounce = setTimeout(async () => {
       timeout = setTimeout(() => controller.abort(), 10000);
       try {
-        const response = await fetch(withBase(`/api/street-route?coords=${encodeURIComponent(routingKey)}`), { signal: controller.signal });
-        if (!response.ok) throw new Error("Route service unavailable");
-        const data: { points?: unknown[] } = await response.json();
-        const points = (data.points ?? []).flatMap((point) => {
-          const result = Array.isArray(point) ? coordinate({ lat: point[0], lng: point[1] }) : null;
-          return result ? [result] : [];
+        const stops = routingKey.split(";").map((pair) => {
+          const [lng, lat] = pair.split(",").map(Number);
+          return { lat, lng };
+        });
+        const points = (await media.route(stops, controller.signal)).flatMap((point) => {
+          const valid = coordinate(point);
+          return valid ? [valid] : [];
         });
         if (points.length < 2) throw new Error("No street route available");
         if (cache.size >= 64) cache.delete(cache.keys().next().value!);
@@ -35,6 +43,7 @@ export function useStreetRoute(routingKey: string, enabled: boolean): LatLng[] |
       } finally { clearTimeout(timeout); }
     }, 700);
     return () => { active = false; clearTimeout(debounce); clearTimeout(timeout); controller.abort(); };
-  }, [routingKey, enabled]);
-  return cache.get(routingKey) ?? (result?.key === routingKey ? result.points : undefined);
+  }, [media, routingKey, enabled]);
+  if (!media) return null;
+  return cacheOf(media).get(routingKey) ?? (result?.key === routingKey ? result.points : undefined);
 }

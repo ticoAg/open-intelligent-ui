@@ -1,15 +1,16 @@
 "use client";
 
-import { useThread, useThreadList, type ChatStorage, type Message, type Thread } from "@openuidev/react-ui";
+import { useThread, useThreadList, type Message, type Thread } from "@openuidev/react-ui";
 import { useEffect } from "react";
 import { withoutPreviews } from "./answer-preview";
+import type { ThreadStore } from "./chat-backend";
 
 // Threads and their messages in the browser's localStorage, so a conversation
 // survives switching threads and reloading the page. Assistant messages keep
 // their page state (what the user typed, ticked or moved), which the chat
 // saves into the message itself.
 
-// prefix keeps each chat's threads apart; the main chat uses "oiu".
+// prefix keeps each app's threads apart.
 // VERSION is in every key. Bump it when saved answers would no longer render
 // (the component library changed its components or their argument order): the
 // next load deletes every chat saved under an older version.
@@ -51,7 +52,7 @@ const titleOf = (message: Message) => {
   return text.replace(/\s+/g, " ").trim().slice(0, 60) || "New chat";
 };
 
-export function localChatStorage(prefix = "oiu"): ChatStorage {
+export function localChatStorage(prefix: string): ThreadStore {
   deleteOlderChats(prefix);
   const THREADS = threadsKey(prefix);
   const messagesKey = messagesKeyFor(prefix);
@@ -82,6 +83,7 @@ export function localChatStorage(prefix = "oiu"): ChatStorage {
         } catch {}
       },
     },
+    saveMessages: (threadId, messages) => write(messagesKey(threadId), messages),
   };
 }
 
@@ -89,7 +91,7 @@ export function localChatStorage(prefix = "oiu"): ChatStorage {
  * Saves the open thread's messages whenever they change and no answer is
  * streaming. Render it inside AgentInterface (it needs the chat store).
  */
-export function SaveMessages({ prefix = "oiu" }: { prefix?: string } = {}) {
+export function SaveMessages({ save }: { save: NonNullable<ThreadStore["saveMessages"]> }) {
   const messages = useThread((s) => s.messages);
   const isRunning = useThread((s) => s.isRunning);
   const threadId = useThreadList((s) => s.selectedThreadId);
@@ -97,8 +99,7 @@ export function SaveMessages({ prefix = "oiu" }: { prefix?: string } = {}) {
   // switches threads right after it.
   useEffect(() => {
     if (!threadId || isRunning || messages.length === 0) return;
-    const saved = messages.map((m) => (m.role === "assistant" && m.content ? { ...m, content: withoutPreviews(m.content) } : m));
-    write(messagesKeyFor(prefix)(threadId), saved);
-  }, [threadId, isRunning, messages, prefix]);
+    save(threadId, messages.map((m) => (m.role === "assistant" && m.content ? { ...m, content: withoutPreviews(m.content) } : m)));
+  }, [threadId, isRunning, messages, save]);
   return null;
 }

@@ -1,13 +1,11 @@
 "use client";
 
 import {
-  fetchLLM, GenUIUserMessage, openAIConversationMessageFormat, openAIResponsesAdapter,
-  TimelineEntry, useThread, type ChatLLM, type ToolActivity, type UserMessage,
+  EventType, GenUIUserMessage, TimelineEntry, useThread,
+  type ChatLLM, type StreamProtocolAdapter, type ToolActivity, type UserMessage,
 } from "@openuidev/react-ui";
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
-import { withBase } from "./base-path";
-import { observeReasoning } from "./reasoning";
 import { createReasoning, noReasoning, traceSteps } from "./trace";
 
 // The SDK sends the same user message object it renders. Keep the reasoning
@@ -84,25 +82,42 @@ function QuestionWithTrace({ message }: { message: UserMessage }) {
 // The question's trace shows the calls among the reasoning, so the chat's own list of them is not needed.
 const NoTimeline = () => null;
 
-export function chatInterface(path: string, library: PreviewLibrary) {
-  const base = fetchLLM({
-    url: withBase(path),
-    streamAdapter: withPreviews(openAIResponsesAdapter(), library),
-    messageFormat: openAIConversationMessageFormat,
-  });
+type ReasoningStore = ReturnType<typeof createReasoning>;
+
+/** The same events without the reasoning, which goes to the trace of the question asked. */
+function withTrace(adapter: StreamProtocolAdapter, storeOf: (response: Response) => ReasoningStore | undefined): StreamProtocolAdapter {
+  return {
+    async *parse(response) {
+      const store = storeOf(response);
+      for await (const event of adapter.parse(response)) {
+        if (event.type === EventType.REASONING_MESSAGE_CONTENT) {
+          store?.append(event.delta);
+          continue;
+        }
+        if (event.type === EventType.TOOL_CALL_START) store?.called(event.toolCallId);
+        yield event;
+      }
+    },
+  };
+}
+
+/** Any backend's llm, with answers shown as they stream and a trace of how each came about. */
+export function chatInterface(backend: ChatLLM, library: PreviewLibrary) {
+  const asked = new WeakMap<Response, ReasoningStore>();
   const llm: ChatLLM = {
-    streamProtocol: base.streamProtocol,
+    streamProtocol: withPreviews(withTrace(backend.streamProtocol, (response) => asked.get(response)), library),
     async send(params) {
       const messages = params.messages.map((message) =>
         message.role === "assistant" && message.content ? { ...message, content: withoutPreviews(message.content) } : message,
       );
-      const response = await base.send({ ...params, messages });
+      const response = await backend.send({ ...params, messages });
       const question = params.messages.at(-1);
-      if (!response.ok || !response.body || question?.role !== "user") return response;
-      const store = reasoningFor(question);
-      store.reset(); // a question can be sent again
-      const stream = response.body.pipeThrough(observeReasoning(store.append, store.called));
-      return new Response(stream, response);
+      if (response.ok && question?.role === "user") {
+        const store = reasoningFor(question);
+        store.reset(); // a question can be sent again
+        asked.set(response, store);
+      }
+      return response;
     },
   };
   return { llm, components: { UserMessage: QuestionWithTrace, ToolCallTimeline: NoTimeline } };
