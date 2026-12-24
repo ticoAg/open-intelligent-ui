@@ -168,6 +168,11 @@
   overflow: hidden;
 }
 
+/* The trace belongs to the answer after it, not to the chat's next turn: less room between the two. */
+.openui-agent-thread-messages > .chat-trace:has(+ :not([class*="thread-message-user"])) {
+  margin-block-end: calc(var(--openui-space-m, 12px) - 2 * var(--openui-space-l, 18px));
+}
+
 /* The trace already shows that work is going on. */
 .openui-agent-thread-messages:has(.chat-trace[data-working]) .openui-agent-thread-message-loading {
   display: none;
