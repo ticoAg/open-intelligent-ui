@@ -71,6 +71,14 @@ export const app = defineApp({
 
 OpenUI takes few of its words from outside, so for the rest (send and stop, menus, dialogs, screen reader labels, the copy, timer and carousel buttons of answers) the chat replaces them on the page. These stay in English: form validation messages, the placeholders of date pickers and the labels of the map in `/media`.
 
+### Colours
+
+`theme` in `defineApp` changes the chat's colours and other values of OpenUI's theme, in the frame and in the answers. The names are OpenUI's in camel case: `interactiveAccentDefault` is the variable `--openui-interactive-accent-default`. The page still chooses light or dark with `mount({ theme })`; without `theme.dark`, dark mode takes the light values too.
+
+```tsx
+theme: { light: { interactiveAccentDefault: "#0a7d5a", invertedBackground: "#0a7d5a" } },
+```
+
 ## Components
 
 ```tsx

@@ -1,6 +1,6 @@
 "use client";
 
-import { AgentInterface, IconButton, ToolLabelsProvider, useThread, useThreadList, type UserMessage } from "@openuidev/react-ui";
+import { AgentInterface, IconButton, ToolLabelsProvider, useThread, useThreadList, type UserMessage, type Theme } from "@openuidev/react-ui";
 import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import type { Library } from "@openuidev/react-lang";
 import { SquarePen, X } from "lucide-react";
@@ -53,6 +53,11 @@ export type AppOptions<T = unknown> = {
   threadList?: boolean;
   /** false: no way to delete a conversation, for a backend without that route. */
   deleteThreads?: boolean;
+  /**
+   * Brand colours and other values of the theme, by OpenUI's names, e.g.
+   * { light: { interactiveAccentDefault: "#0a7d5a" } }. Without dark, dark mode takes the light values too.
+   */
+  theme?: { light?: Theme; dark?: Theme };
   /** The chat's own words, e.g. chineseTexts. */
   texts?: Partial<ChatTexts>;
   /** Sites besides the chat's own that may embed it, e.g. "https://shop.example.com"; "*" for any. */
@@ -197,7 +202,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
   return (
     <TextsContext value={texts}>
-      <ThemeProvider mode={theme}>
+      <ThemeProvider mode={theme} lightTheme={app.theme?.light} darkTheme={app.theme?.dark}>
         <MediaProvider value={app.media}>
           <FetchContext value={app.fetch}>
           <ToolLabelsProvider labels={words.toolLabels}>
@@ -209,7 +214,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                   storage={app.storage}
                   agentName={words.name}
                   logoUrl={app.logoUrl}
-                  theme={{ mode: theme }}
+                  theme={{ mode: theme, lightTheme: app.theme?.light, darkTheme: app.theme?.dark }}
                   starters={words.starters}
                 >
                   {(closable || toggle) && (
