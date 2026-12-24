@@ -74,11 +74,14 @@
    * theme: "light" (default) or "dark".
    * thread: the id of the conversation to open.
    * readOnly: shows the chat without a way to write in it or change it.
+   * locale: the reader's language, e.g. "zh-CN"; the app chooses its words by it.
+   * labels: { open, close, title } in that language for the button (screen readers) and the frame.
    * onEvent(name, data): "open", "close", "error" (a reason), "doc" (the shared document was
    * loaded or saved: { threadId, rev }), "message" (someone replied: { threadId, id }) and "action" (what an answer asked the page to do: the model wrote it, so
    * check it like any other input).
    */
-  function mount({ app = "", target, getToken, theme = "light", thread, readOnly = false, onEvent = () => {} } = {}) {
+  function mount({ app = "", target, getToken, theme = "light", thread, readOnly = false, locale, labels, onEvent = () => {} } = {}) {
+    const words = { open: "Open chat", close: "Close chat", title: "Chat", ...labels };
     if (!/^[\w-]*$/.test(app)) throw new Error(`OIU: "${app}" is not an app name`);
     const parent = typeof target === "string" ? document.querySelector(target) : target;
     if (target !== undefined && !parent) throw new Error(`OIU: no element matches ${target}`);
@@ -163,14 +166,14 @@
       port?.close();
       port = channel.port1;
       port.onmessage = receive;
-      frame.contentWindow.postMessage({ type: "oiu:init", version: VERSION, theme, thread, readOnly, closable: closable() }, base.origin, [channel.port2]);
+      frame.contentWindow.postMessage({ type: "oiu:init", version: VERSION, theme, thread, readOnly, locale, closable: closable() }, base.origin, [channel.port2]);
     }
 
     function load() {
       if (frame) return;
       frame = document.createElement("iframe");
       frame.className = "frame";
-      frame.title = "Chat";
+      frame.title = words.title;
       frame.allow = "clipboard-write; fullscreen";
       frame.src = new URL(`${app}?embed`, base).href;
       const noAnswer = () => fail(`the chat at ${frame.src} did not answer.`);
@@ -211,7 +214,7 @@
       panel.hidden = false;
       button.classList.remove("unread");
       button.setAttribute("aria-expanded", "true");
-      button.setAttribute("aria-label", "Close chat");
+      button.setAttribute("aria-label", words.close);
       fit();
       frame.focus();
       onEvent("open");
@@ -220,7 +223,7 @@
       if (!widget || panel.hidden) return;
       panel.hidden = true;
       button.setAttribute("aria-expanded", "false");
-      button.setAttribute("aria-label", "Open chat");
+      button.setAttribute("aria-label", words.open);
       fit();
       button.focus();
       onEvent("close");
@@ -242,7 +245,7 @@
     addEventListener("message", onMessage);
     if (widget) {
       button.setAttribute("aria-expanded", "false");
-      button.setAttribute("aria-label", "Open chat");
+      button.setAttribute("aria-label", words.open);
       PHONE.addEventListener("change", onResize);
       window.visualViewport?.addEventListener("resize", fit);
       window.visualViewport?.addEventListener("scroll", fit);

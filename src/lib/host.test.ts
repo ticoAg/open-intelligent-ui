@@ -21,11 +21,11 @@ describe("sites that may embed the chat", () => {
 
 describe("a page opened on its own", () => {
   it.each([
-    ["", null, false],
-    ["?thread=a%20b&readonly", "a b", true],
-    ["?thread=&readonly=1", null, true],
-  ])("%s", (search, thread, readOnly) => {
-    expect(stateIn(search)).toEqual({ theme: "light", closable: false, thread, readOnly });
+    ["", null, false, null],
+    ["?thread=a%20b&readonly", "a b", true, null],
+    ["?thread=&readonly=1&locale=zh-CN", null, true, "zh-CN"],
+  ])("%s", (search, thread, readOnly, locale) => {
+    expect(stateIn(search)).toEqual({ theme: "light", closable: false, thread, readOnly, locale });
   });
 });
 

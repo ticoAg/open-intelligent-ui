@@ -4,7 +4,7 @@ import { AgentInterface, IconButton, ToolLabelsProvider, useThread, useThreadLis
 import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import type { Library } from "@openuidev/react-lang";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { answerMessage } from "./chat-answer";
 import type { ChatBackend } from "./chat-backend";
 import { DocPane, DocPaneProvider, docSessions, DocToggle, OpenDoc, withDocument, type AppDocument } from "./chat-doc";
@@ -18,6 +18,7 @@ import { MediaProvider } from "./media";
 import { isReply } from "./replies";
 import type { Sender } from "./reply-content";
 import { SAVE_DOC } from "./shared-doc";
+import { useUpstreamTexts } from "./upstream-texts";
 import "./chat.css";
 
 // The chat opens @OpenUrl with a plain window.open of whatever URL the model wrote, and on
@@ -53,7 +54,14 @@ export type AppOptions<T = unknown> = {
   embedOrigins?: readonly string[];
   /** Shown under the chat. */
   notice?: ReactNode;
+  /**
+   * The words for the reader's language, such as "zh-CN", which the page around the chat
+   * gives in mount({ locale }) and a link in ?locale=. What it leaves out stays as above.
+   */
+  localize?: (locale: string) => Partial<Words<T>>;
 };
+
+type Words<T> = Pick<AppOptions<T>, "name" | "welcome" | "starters" | "texts" | "toolLabels" | "notice">;
 
 /** One app, defined once per page load; <Chat> shows it. */
 export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
@@ -65,14 +73,18 @@ export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
   const doc = document && { document: document as unknown as AppDocument, sessions: docSessions(document, backend.docs ?? localDocs(app.id)) };
   const { llm, components } = chatInterface(doc ? withDocument(backend.llm, doc.sessions) : backend.llm, library, { toolDetails: app.toolDetails });
   const { UserMessage: Question } = components;
-  const texts = { ...defaultTexts, ...app.texts };
+  const words = (locale: string | null) => {
+    const local = locale ? app.localize?.(locale) : undefined;
+    const texts = { ...defaultTexts, ...app.texts, ...local?.texts };
+    const saving = { running: texts.updating, done: texts.updated, failed: texts.updateFailed };
+    return { ...app, ...local, texts, toolLabels: { [SAVE_DOC]: saving, ...app.toolLabels, ...local?.toolLabels } };
+  };
   return {
     ...app,
     storage: storage && withReplies(storage),
     media: backend.media ?? null,
     subscribe: backend.subscribe,
-    texts,
-    toolLabels: { [SAVE_DOC]: { running: texts.updating, done: texts.updated, failed: texts.updateFailed }, ...app.toolLabels },
+    words,
     chat: {
       llm,
       components: {
@@ -125,52 +137,55 @@ function HostMessages({ readOnly, origins }: { readOnly: boolean; origins?: read
 }
 
 export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
-  const { theme, closable, thread, readOnly } = useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer);
+  const { theme, closable, thread, readOnly, locale } = useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer);
+  const words = useMemo(() => app.words(locale), [app, locale]);
+  const { texts } = words;
+  useUpstreamTexts(texts);
   const toggle = app.doc && <DocToggle {...app.doc} />;
   const [handledBy, setHandledBy] = useState<Sender | null>(null);
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
   return (
-    <TextsContext value={app.texts}>
+    <TextsContext value={texts}>
       <ThemeProvider mode={theme}>
         <MediaProvider value={app.media}>
-          <ToolLabelsProvider labels={app.toolLabels}>
+          <ToolLabelsProvider labels={words.toolLabels}>
             <DocPaneProvider>
-              <div className="chat-shell" data-readonly={readOnly || undefined} style={{ "--text-new-chat": JSON.stringify(app.texts.newChat), "--text-threads": JSON.stringify(app.texts.threads) } as CSSProperties}>
+              <div className="chat-shell" lang={locale ?? undefined} data-readonly={readOnly || undefined} style={{ "--text-new-chat": JSON.stringify(texts.newChat), "--text-threads": JSON.stringify(texts.threads) } as CSSProperties}>
                 {handledBy && <HandledBy sender={handledBy} />}
                 <AgentInterface
                   {...app.chat}
                   storage={app.storage}
-                  agentName={app.name}
+                  agentName={words.name}
                   logoUrl={app.logoUrl}
                   theme={{ mode: theme }}
-                  starters={app.starters}
+                  starters={words.starters}
                 >
                   {(closable || toggle) && (
                     <AgentInterface.MobileHeader
                       actions={
                         <>
                           {toggle}
-                          {closable && <IconButton size="medium" variant="tertiary" icon={<X size="1em" />} aria-label={app.texts.closeChat} onClick={closeInHost} />}
+                          {closable && <IconButton size="medium" variant="tertiary" icon={<X size="1em" />} aria-label={texts.closeChat} onClick={closeInHost} />}
                         </>
                       }
                     />
                   )}
                   <AgentInterface.ThreadHeader showChatTitle={false} showChatActions={!readOnly} end={toggle} />
-                  <AgentInterface.Composer placeholder={app.texts.placeholder}>{readOnly ? <span /> : undefined}</AgentInterface.Composer>
+                  <AgentInterface.Composer placeholder={texts.placeholder}>{readOnly ? <span /> : undefined}</AgentInterface.Composer>
                   {thread && <OpenThread id={thread} />}
                   {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} onHandling={setHandledBy} />}
                   <AgentInterface.Welcome
                     image={app.image}
-                    title={app.welcome}
+                    title={words.welcome}
                     starterVariant="card"
                     glowAnimation
                   />
-                  <WelcomePlaceholder text={app.texts.placeholder} />
+                  <WelcomePlaceholder text={texts.placeholder} />
                   <HostMessages readOnly={readOnly} origins={app.embedOrigins} />
                   {app.doc && <DocPane {...app.doc} />}
                   {!readOnly && app.storage?.saveMessages && <SaveMessages save={app.storage.saveMessages} />}
                 </AgentInterface>
-                {app.notice}
+                {words.notice}
               </div>
             </DocPaneProvider>
           </ToolLabelsProvider>

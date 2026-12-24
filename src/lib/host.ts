@@ -13,6 +13,8 @@ type HostState = {
   thread: string | null;
   /** Someone else looks at the user's chat: nothing can be sent or changed. The server must not allow it either. */
   readOnly: boolean;
+  /** The reader's language, e.g. "zh-CN", for the app's words. */
+  locale: string | null;
 };
 type FromHost =
   | { type: "say"; text: string }
@@ -32,12 +34,12 @@ export function mayEmbed(origin: string, own: string, list: readonly string[] = 
   return origin === own || listed.includes("*") || (origin !== "null" && listed.includes(origin));
 }
 
-const initial: HostState = { theme: "light", closable: false, thread: null, readOnly: false };
+const initial: HostState = { theme: "light", closable: false, thread: null, readOnly: false, locale: null };
 
-/** On its own the page has no host to tell it: ?thread=<id> opens a conversation, &readonly only to look at. */
+/** On its own the page has no host to tell it: ?thread=<id> opens a conversation, &readonly only to look at, &locale=zh-CN picks the words. */
 export function stateIn(search: string): HostState {
   const params = new URLSearchParams(search);
-  return { ...initial, thread: params.get("thread") || null, readOnly: params.has("readonly") };
+  return { ...initial, thread: params.get("thread") || null, readOnly: params.has("readonly"), locale: params.get("locale") || null };
 }
 
 let state = typeof window === "undefined" || embedded ? initial : stateIn(window.location.search);
@@ -94,6 +96,7 @@ export function connectHost(say: (text: string) => void, origins?: readonly stri
       closable: data.closable === true,
       thread: typeof data.thread === "string" && data.thread ? data.thread : null,
       readOnly: data.readOnly === true,
+      locale: typeof data.locale === "string" && data.locale ? data.locale : null,
     });
     connected();
   }

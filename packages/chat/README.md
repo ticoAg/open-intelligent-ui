@@ -46,6 +46,7 @@ export const app = defineApp({
   logoUrl: "/logo.svg",
   image: <img src="/mascot.svg" alt="" />,            // above the welcome question
   texts: chineseTexts,                                // or only the words you want different
+  localize: (locale) => (locale.startsWith("zh") ? { texts: chineseTexts, welcome: "需要什么帮助？" } : {}),
   toolLabels: { find_order: { running: "Looking up the order", done: "Looked up the order", failed: "Could not look it up" } },
   toolDetails: false,                                 // true: calls open to their arguments and results
   embedOrigins: ["https://www.example.com"],          // sites that may embed the chat
@@ -62,7 +63,11 @@ export const app = defineApp({
 | `headers` | More headers for every request |
 | `media` | [Photos and routes](#photos-and-maps) |
 
-The menus for renaming and deleting a chat, the title of errors and labels for screen readers come from OpenUI, which has them only in English.
+### Words and languages
+
+`texts` replaces any of the chat's words; `defaultTexts` lists them all, and `chineseTexts` is a complete set. For a chat in several languages, the page around it names the reader's with `mount({ locale })`, or a link with `?locale=`, and `localize` gives the words for it: `texts`, and also `name`, `welcome`, `starters`, `toolLabels` and `notice`. What it leaves out stays as `defineApp` has it.
+
+OpenUI takes few of its words from outside, so for the rest (send and stop, menus, dialogs, screen reader labels, the copy, timer and carousel buttons of answers) the chat replaces them on the page. These stay in English: form validation messages, the placeholders of date pickers and the labels of the map in `/media`.
 
 ## Components
 
@@ -189,6 +194,8 @@ To fill an element instead, or to talk to the chat:
     getToken: () => fetch("/chat-token").then((r) => r.text()),
     thread: "t1",            // open this conversation
     readOnly: false,         // true: only to look at
+    locale: "zh-CN",         // the reader's language, for the app's `localize`
+    labels: { open: "打开聊天", close: "关闭聊天", title: "聊天" },  // the button and the frame, in it
     onEvent(name, data) {},  // open, close, error, doc, action, message
   });
   chat.say("Where is my order?");       // also open(), close(), remove()
@@ -205,7 +212,7 @@ To fill an element instead, or to talk to the chat:
 
 ## On a phone and in an app
 
-Open the chat's address. `?thread=<id>` opens a conversation, and `&readonly` shows it with nothing to write in. That only hides the controls: your backend must refuse writes itself.
+Open the chat's address. `?thread=<id>` opens a conversation, `&readonly` shows it with nothing to write in, and `&locale=zh-CN` picks the language. That only hides the controls: your backend must refuse writes itself.
 
 In a WebView, sign the user in with a code that works once:
 
