@@ -80,3 +80,39 @@ describe("requests with the host's token", () => {
     expect((await send("/a", post)).status).toBe(200);
   });
 });
+
+describe("a chat that mounts twice", () => {
+  it("asks for the token again on the channel that replaced the first", async () => {
+    vi.resetModules();
+    const parent = { postMessage: vi.fn() };
+    const page = Object.assign(new EventTarget(), { parent, location: { search: "?embed", origin: "https://chat.example.com" } });
+    vi.stubGlobal("window", page);
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => new Response(new Headers(init.headers).get("authorization")));
+    const { connectHost, hostFetch } = await import("./host");
+
+    /** The loader's answer to "ready": a port that notes the token requests it gets. */
+    function connect(answer: boolean) {
+      const asked: number[] = [];
+      const port = {
+        onmessage: undefined as ((event: { data: unknown }) => void) | undefined,
+        postMessage(message: { type: string; id: number }) {
+          if (message.type !== "token") return;
+          asked.push(message.id);
+          if (answer) port.onmessage?.({ data: { type: "token", id: message.id, token: "a" } });
+        },
+      };
+      const data = { type: "oiu:init", version: 1 };
+      page.dispatchEvent(Object.assign(new Event("message"), { source: parent, origin: "https://chat.example.com", data, ports: [port] }));
+      return asked;
+    }
+
+    const disconnect = connectHost(() => {});
+    const response = hostFetch("/threads/get");
+    const lost = connect(false);
+    await vi.waitFor(() => expect(lost).toHaveLength(1));
+    disconnect?.();
+    connectHost(() => {});
+    expect(connect(true)).toEqual(lost);
+    expect(await (await response).text()).toBe("Bearer a");
+  });
+});

@@ -87,6 +87,8 @@ export function connectHost(say: (text: string) => void, origins?: readonly stri
     port = ports[0];
     port.onmessage = onPort;
     port.postMessage({ type: "hello" });
+    // On a phone the chat mounts twice and the loader replaces the channel: ask again what the old one lost.
+    for (const id of asked.keys()) port.postMessage({ type: "token", id });
     setState({
       theme: data.theme === "dark" ? "dark" : "light",
       closable: data.closable === true,
