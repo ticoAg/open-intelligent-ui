@@ -93,6 +93,15 @@ describe("the stream of replies", () => {
     expect(error).toHaveBeenCalledTimes(3);
   });
 
+  it("reads who has the conversation, and nobody", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const status = (data: string) => `event: status\ndata: ${data}\n\n`;
+    const { seen } = server((write) => write(status('{"handledBy":{"name":"Mei"}}') + status("{}") + status('{"handledBy":{}}') + status('{"handledBy":null}')));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(seen).toEqual([{ handledBy: { name: "Mei" } }, { handledBy: null }]);
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
   it("connects again after an end or a failure, where it left off, and says that something may be missing", async () => {
     const { requests, seen } = server((write, end) => { write(sse("7")); end(); }, 503, new Error("offline"), (write) => write(sse("8")));
     await vi.advanceTimersByTimeAsync(900);

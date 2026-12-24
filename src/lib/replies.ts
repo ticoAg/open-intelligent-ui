@@ -1,13 +1,15 @@
 import type { Message, UserMessage } from "@openuidev/react-ui";
 import { parseMessage } from "@openuidev/lang-core";
 import { withoutPreviews } from "./answer-preview";
-import { replyContent, type IncomingMessage } from "./reply-content";
+import { replyContent, type IncomingMessage, type Sender } from "./reply-content";
 
 // Messages that no question asked for: a person who takes over from the model,
 // or a notice from the application. They arrive on their own stream.
 
+/** Who has taken over from the model; null when nobody has. */
+export type Handling = { handledBy: Sender | null };
 /** "changed": something else happened, or messages may have been missed; the history is loaded again. */
-export type ReplyEvent = IncomingMessage | "changed";
+export type ReplyEvent = IncomingMessage | Handling | "changed";
 /** Calls on for what arrives in the thread until the returned function is called. */
 export type Subscribe = (threadId: string, on: (event: ReplyEvent) => void) => () => void;
 
@@ -57,12 +59,17 @@ const RETRY = [1_000, 2_000, 5_000, 15_000];
 
 function readEvent(type: string, data: string): ReplyEvent | null {
   if (type === "changed") return "changed";
-  if (type !== "message" || !data) return null;
+  if ((type !== "message" && type !== "status") || !data) return null;
   try {
-    const event = JSON.parse(data) as Partial<IncomingMessage> | null;
-    if (typeof event?.id === "string" && typeof event.content === "string" && typeof event.sender?.name === "string") return event as IncomingMessage;
+    if (type === "status") {
+      const { handledBy } = JSON.parse(data) as Partial<Handling>;
+      if (handledBy === null || typeof handledBy?.name === "string") return { handledBy };
+    } else {
+      const event = JSON.parse(data) as Partial<IncomingMessage> | null;
+      if (typeof event?.id === "string" && typeof event.content === "string" && typeof event.sender?.name === "string") return event as IncomingMessage;
+    }
   } catch {}
-  console.error("Not a message the chat can show:", data.slice(0, 200));
+  console.error("Not an event the chat can show:", data.slice(0, 200));
   return null;
 }
 

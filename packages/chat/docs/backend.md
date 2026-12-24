@@ -177,6 +177,9 @@ A person can take over from the model, in Chatwoot for example. `GET /threads/{i
 id: 42
 data: {"id":"msg_42","content":"It is **on its way**.","format":"text","sender":{"name":"Mei","avatar":"https://example.com/mei.png"}}
 
+event: status
+data: {"handledBy":{"name":"Mei","avatar":"https://example.com/mei.png"}}
+
 event: changed
 data: {}
 
@@ -185,12 +188,13 @@ data: {}
 ```
 
 - **A reply** has the `id` that it also has in the thread's history; the chat shows each only once. `format` is `text` (Markdown, also when left out) or `openui`. `avatar` is optional.
+- **`status`** says who has the conversation: `{"handledBy":{"name":"Mei","avatar":"…"}}` while a person does, `{"handledBy":null}` once none does. `avatar` is optional. The chat says "Mei has joined" above the conversation until it hears otherwise. It keeps only the last one, and forgets it when the thread is left, so **start every stream with the current status**, also after a reconnect.
 - **`changed`** makes the chat load the history again. Send it when something other than a reply was stored in the thread, such as a question or an answer from another device. You need not leave out the device it came from: the chat waits for the end of an answer in progress and changes nothing that is already there. The document is not loaded again.
 - **`: ping`** is a comment. Send one at least every 45 seconds: after a minute of silence the chat connects again.
 - **When the connection is lost** the chat connects again and loads the history, which has what it missed. It also sends the last `id:` it saw in the `Last-Event-ID` header, if you would rather send those replies again. That `id:` is your own count and has nothing to do with the ids of messages.
 - **When a chat opens a thread** it asks for the history and the events at the same time. Start each stream with the replies of the last few seconds, so that none falls in between.
 - **To end it for good,** answer with 204 or a 4xx. A 401 gets you one more request with a new token; 408 and 429 only make the chat wait. You need not close a stream because its token has expired.
-- **While a person has the conversation,** answer `POST /chat` with status 204, and pass the question on to them.
+- **While a person has the conversation,** answer `POST /chat` with status 204, and pass the question on to them. The question stays in the chat, with no answer under it and nothing waiting for one.
 
 In the history, a reply is an assistant message whose text says who sent it. `replyContent({ content, format, sender })` from `@ticoag/open-intelligent-ui/server` writes it. In another language, it is one line and then the content. Encode the values as in the query of an address, a space as `+` or `%20`; `avatar` may be missing:
 

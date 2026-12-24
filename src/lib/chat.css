@@ -250,6 +250,40 @@
   min-height: 0;
 }
 
+/* Someone has taken over from the model: said above the chat for as long as it lasts. */
+.chat-shell:has(> .chat-handling) {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-shell:has(> .chat-handling) > .openui-agent-container {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+.chat-handling {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  background: var(--openui-foreground);
+  border-bottom: 1px solid var(--openui-sunk);
+  color: var(--openui-text-neutral-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.chat-handling img {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 /* Questions to ask next. */
 .chat-followups {
   display: flex;

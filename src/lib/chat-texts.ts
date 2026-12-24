@@ -17,6 +17,7 @@ export const defaultTexts = {
   replaced: "A newer version replaced yours. Undo brings yours back.",
   unsaved: "Your last change is not saved.",
   tryAgain: "Try again",
+  joined: "{name} has joined",
 };
 
 export type ChatTexts = typeof defaultTexts;
@@ -37,6 +38,7 @@ export const chineseTexts: ChatTexts = {
   replaced: "已换成较新的版本，撤销可以恢复你的改动。",
   unsaved: "最后一次改动还没有保存。",
   tryAgain: "重试",
+  joined: "{name} 已接入",
 };
 
 export const TextsContext = createContext(defaultTexts);

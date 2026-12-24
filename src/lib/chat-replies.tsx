@@ -2,12 +2,14 @@
 
 import { MarkDownRenderer, useThread, useThreadList, type Message, type UserMessage } from "@openuidev/react-ui";
 import type { Library } from "@openuidev/react-lang";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { Program } from "./chat-answer";
 import type { ThreadStore } from "./chat-backend";
+import { TextsContext } from "./chat-texts";
 import { webUrl } from "./components/style";
 import { replyInHost } from "./host";
-import { incoming, mergeHistory, readReply, toReply, type ReplyEvent, type Subscribe } from "./replies";
+import { incoming, mergeHistory, readReply, toReply, type Handling, type ReplyEvent, type Subscribe } from "./replies";
+import type { Sender } from "./reply-content";
 import type { DocSession } from "./shared-doc";
 
 /** A message from a person, with their name and picture. */
@@ -30,21 +32,45 @@ export function Reply({ message, library, sessions }: { message: UserMessage; li
   );
 }
 
-const NEAR_THE_END = 160;
-
-/** Puts what arrives into the open thread, after the answer in progress. */
-export function Replies({ subscribe, storage }: { subscribe: Subscribe; storage?: ThreadStore }) {
-  const threadId = useThreadList((s) => s.selectedThreadId);
-  return threadId ? <Listen key={threadId} threadId={threadId} subscribe={subscribe} storage={storage} /> : null;
+/** Says who has taken over from the model, while someone has. */
+export function HandledBy({ sender }: { sender: Sender }) {
+  const texts = use(TextsContext);
+  const avatar = webUrl(sender.avatar ?? "");
+  return (
+    <div className="chat-handling" role="status">
+      {avatar && <img src={avatar} alt="" referrerPolicy="no-referrer" />}
+      <span>{texts.joined.replace("{name}", () => sender.name)}</span>
+    </div>
+  );
 }
 
-function Listen({ threadId, subscribe, storage }: { threadId: string; subscribe: Subscribe; storage?: ThreadStore }) {
+const NEAR_THE_END = 160;
+
+type Listening = { subscribe: Subscribe; storage?: ThreadStore; /** Told who has the open thread, and null when it is left. */ onHandling: (sender: Sender | null) => void };
+
+/** Puts what arrives into the open thread, after the answer in progress. */
+export function Replies(props: Listening) {
+  const threadId = useThreadList((s) => s.selectedThreadId);
+  return threadId ? <Listen key={threadId} threadId={threadId} {...props} /> : null;
+}
+
+function Listen({ threadId, subscribe, storage, onHandling }: Listening & { threadId: string }) {
   const messages = useThread((s) => s.messages);
   const busy = useThread((s) => s.isRunning || s.isLoadingMessages);
   const appendMessages = useThread((s) => s.appendMessages);
   const setMessages = useThread((s) => s.setMessages);
-  const [waiting, setWaiting] = useState<ReplyEvent[]>([]);
-  useEffect(() => subscribe(threadId, (event) => setWaiting((list) => [...list, event])), [subscribe, threadId]);
+  const [waiting, setWaiting] = useState<Exclude<ReplyEvent, Handling>[]>([]);
+  useEffect(() => {
+    const stop = subscribe(threadId, (event) => {
+      // Who has the conversation is not part of it, and need not wait for an answer to end.
+      if (typeof event === "object" && "handledBy" in event) onHandling(event.handledBy);
+      else setWaiting((list) => [...list, event]);
+    });
+    return () => {
+      stop();
+      onHandling(null);
+    };
+  }, [subscribe, threadId, onHandling]);
 
   const now = useRef({ messages, busy });
   useEffect(() => { now.current = { messages, busy }; });

@@ -86,6 +86,38 @@ describe("replies in the chat", () => {
     expect(page.querySelectorAll(".chat-reply")).toHaveLength(1);
   });
 
+  it("say who has taken over, for as long as they have", async () => {
+    await show("/?thread=t");
+    const status = () => page.querySelector(".chat-handling");
+    expect(status()).toBeNull();
+    await act(async () => on({ handledBy: { name: "Mei $&", avatar: "https://example.com/mei.png" } }));
+    expect(status()!.textContent).toBe("Mei $& has joined");
+    expect(status()!.querySelector("img")!.getAttribute("src")).toBe("https://example.com/mei.png");
+    await act(async () => on({ handledBy: { name: "Li", avatar: "javascript:alert(1)" } }));
+    expect(status()!.textContent).toBe("Li has joined");
+    expect(status()!.querySelector("img")).toBeNull();
+    await act(async () => on({ handledBy: null }));
+    expect(status()).toBeNull();
+  });
+
+  it("add no answer, and nothing that waits for one, when a person has the conversation", async () => {
+    await show("/?thread=t");
+    await act(async () => on({ handledBy: { name: "Mei" } }));
+    send.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const input = page.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Anyone there?");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => page.querySelector<HTMLButtonElement>(".openui-agent-thread-composer__submit-button")!.click());
+    await until("Anyone there?");
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(page.querySelectorAll(".openui-shell-thread-message-assistant")).toHaveLength(1);
+    expect(page.querySelector(".openui-agent-thread-message-loading")).toBeNull();
+    expect(page.querySelector(".chat-trace")).toBeNull();
+  });
+
   it("have the app's words around them, and no way to write when read-only", async () => {
     await show("/?thread=t");
     expect(page.querySelector("textarea")!.placeholder).toBe("想问什么");

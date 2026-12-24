@@ -9,13 +9,14 @@ import { answerMessage } from "./chat-answer";
 import type { ChatBackend } from "./chat-backend";
 import { DocPane, DocPaneProvider, docSessions, DocToggle, OpenDoc, withDocument, type AppDocument } from "./chat-doc";
 import { chatInterface } from "./chat-interface";
-import { Replies, Reply, withReplies } from "./chat-replies";
+import { HandledBy, Replies, Reply, withReplies } from "./chat-replies";
 import { localChatStorage, localDocs, SaveMessages } from "./chat-storage";
 import { defaultTexts, TextsContext, type ChatTexts } from "./chat-texts";
 import { webUrl } from "./components/style";
 import { closeInHost, connectHost, hostState } from "./host";
 import { MediaProvider } from "./media";
 import { isReply } from "./replies";
+import type { Sender } from "./reply-content";
 import { SAVE_DOC } from "./shared-doc";
 import "./chat.css";
 
@@ -122,6 +123,7 @@ function HostMessages({ readOnly, origins }: { readOnly: boolean; origins?: read
 export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
   const { theme, closable, thread, readOnly } = useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer);
   const toggle = app.doc && <DocToggle {...app.doc} />;
+  const [handledBy, setHandledBy] = useState<Sender | null>(null);
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
   return (
     <TextsContext value={app.texts}>
@@ -130,6 +132,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
           <ToolLabelsProvider labels={app.toolLabels}>
             <DocPaneProvider>
               <div className="chat-shell" data-readonly={readOnly || undefined} style={{ "--text-new-chat": JSON.stringify(app.texts.newChat), "--text-threads": JSON.stringify(app.texts.threads) } as CSSProperties}>
+                {handledBy && <HandledBy sender={handledBy} />}
                 <AgentInterface
                   {...app.chat}
                   storage={app.storage}
@@ -151,7 +154,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                   <AgentInterface.ThreadHeader showChatTitle={false} showChatActions={!readOnly} end={toggle} />
                   <AgentInterface.Composer placeholder={app.texts.placeholder}>{readOnly ? <span /> : undefined}</AgentInterface.Composer>
                   {thread && <OpenThread id={thread} />}
-                  {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} />}
+                  {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} onHandling={setHandledBy} />}
                   <AgentInterface.Welcome
                     image={app.image}
                     title={app.welcome}
