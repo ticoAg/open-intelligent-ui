@@ -330,6 +330,36 @@
   object-fit: cover;
 }
 
+/* A table in a narrow chat: cells wrap, numbers do not, and what still does not fit
+   scrolls within the table. A shadow at an edge says that there is more that way:
+   the two covers move with the content and hide the shadows at the ends. */
+@container (max-width: 600px) {
+  .chat-shell .openui-table-container {
+    --cover: var(--openui-foreground);
+    --edge: color-mix(in srgb, var(--openui-text-neutral-primary) 20%, transparent);
+    background:
+      linear-gradient(to right, var(--cover) 40%, transparent) left / 40px 100% no-repeat local,
+      linear-gradient(to left, var(--cover) 40%, transparent) right / 40px 100% no-repeat local,
+      linear-gradient(to right, var(--edge), transparent) left / 16px 100% no-repeat scroll,
+      linear-gradient(to left, var(--edge), transparent) right / 16px 100% no-repeat scroll;
+  }
+
+  .chat-shell :is(.openui-table-cell, .openui-table-head) {
+    padding-inline: 10px;
+    vertical-align: top;
+  }
+
+  .chat-shell .openui-table-cell {
+    min-width: 9em;
+    white-space: normal;
+  }
+
+  .chat-shell .openui-table-cell.openui-table-align-right {
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
+
 /* Questions to ask next. */
 .chat-followups {
   display: flex;
