@@ -8,5 +8,7 @@ export const site = {
   logoUrl: withBase("/shiro-face.svg"),
   image: <img src={withBase("/shiro-woodworker.svg")} alt="" className="welcome-mascot" />,
   texts: { thinking, thought, updating, updated, updateFailed },
+  // This site's tools are searches whose sources the reader may look at.
+  toolDetails: true,
   embedOrigins: (process.env.NEXT_PUBLIC_EMBED_ORIGINS ?? "").split(",").filter(Boolean),
 };

@@ -47,6 +47,7 @@ export const app = defineApp({
   image: <img src="/mascot.svg" alt="" />,            // above the welcome question
   texts: chineseTexts,                                // or only the words you want different
   toolLabels: { find_order: { running: "Looking up the order", done: "Looked up the order", failed: "Could not look it up" } },
+  toolDetails: false,                                 // true: calls open to their arguments and results
   embedOrigins: ["https://www.example.com"],          // sites that may embed the chat
   notice: <p>Answers can be wrong.</p>,               // under the chat
 });

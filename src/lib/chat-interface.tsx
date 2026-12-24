@@ -1,14 +1,15 @@
 "use client";
 
 import {
-  EventType, GenUIUserMessage, TimelineEntry, useThread,
-  type ChatLLM, type StreamProtocolAdapter, type ToolActivity, type UserMessage,
+  EventType, GenUIUserMessage, TimelineEntry, toolLabel, useThread, useToolLabels,
+  type ChatLLM, type Message, type StreamProtocolAdapter, type ToolActivity, type UserMessage,
 } from "@openuidev/react-ui";
+import { Check, LoaderCircle, X } from "lucide-react";
 import { memo, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
 import { TextsContext } from "./chat-texts";
 import { outgoing } from "./replies";
-import { createReasoning, noReasoning, traceSteps } from "./trace";
+import { createReasoning, noReasoning, traceSteps, type ToolNote, type TraceStep } from "./trace";
 
 // The SDK sends the same user message object it renders. Keep the reasoning
 // outside the serialized message and release it when the turn goes away.
@@ -49,7 +50,27 @@ function ToolStep({ activity, live }: { activity: ToolActivity; live: boolean })
   return <TimelineEntry activity={activity} isLast={live} forceDefault open={open} onOpenChange={setOpen} />;
 }
 
-function QuestionWithTrace({ message }: { message: UserMessage }) {
+/** One line for a call: its state, what it is, and what came of it. Its arguments and result are not for the reader. */
+function ToolRow({ step, running }: { step: Extract<TraceStep, { type: "tool" }>; running: boolean }) {
+  const texts = use(TextsContext);
+  const labels = useToolLabels();
+  const { activity, title, summary } = step;
+  // Once the answer is over, a call without a result has not worked.
+  const state = activity.status === "complete" ? "done" : activity.status === "error" || !running ? "failed" : "running";
+  const label = title ?? toolLabel(state === "done" ? "complete" : state === "failed" ? "error" : "streaming", activity.toolName, labels);
+  const [Icon, name] = state === "done" ? [Check, texts.toolDone] : state === "failed" ? [X, texts.toolFailed] : [LoaderCircle, texts.toolRunning];
+  return (
+    <div className="chat-tool" data-state={state}>
+      <Icon size={14} role="img" aria-label={name} aria-hidden={false} />
+      <div>
+        <span>{label}</span>
+        {summary && <small title={summary}>{summary}</small>}
+      </div>
+    </div>
+  );
+}
+
+function QuestionWithTrace({ message, toolDetails }: { message: UserMessage; toolDetails: boolean }) {
   const texts = use(TextsContext);
   const store = reasoningFor(message);
   const notes = useSyncExternalStore(store.subscribe, store.read, () => noReasoning);
@@ -58,21 +79,34 @@ function QuestionWithTrace({ message }: { message: UserMessage }) {
   const turn = messages.slice(messages.findIndex((m) => m.id === message.id) + 1);
   const next = turn.findIndex((m) => m.role === "user");
   if (next >= 0) turn.length = next;
+  const running = isRunning && next < 0;
   // Text alone is the answer; text with calls is part of the way there.
-  const working = isRunning && next < 0 && !turn.some((m) => m.role === "assistant" && m.content && !m.toolCalls?.length);
+  const working = running && !turn.some((m) => m.role === "assistant" && m.content && !m.toolCalls?.length);
   const steps = traceSteps(turn, notes, working);
+  // Open while the answer is on the way, unless the reader has said otherwise.
+  const [chosen, setChosen] = useState<boolean>();
+  const open = chosen ?? running;
   return (
     <>
       <GenUIUserMessage message={message} />
       {steps.length > 0 && (
-        <details className="chat-trace" open={working} data-working={working || undefined} lang={/\p{Script=Han}/u.test(texts.thought) ? "zh-CN" : undefined}>
-          <summary>{working ? texts.thinking : texts.thought}</summary>
+        <details className="chat-trace" open={open} data-working={working || undefined} lang={/\p{Script=Han}/u.test(texts.thought) ? "zh-CN" : undefined}>
+          <summary
+            onClick={(e) => {
+              e.preventDefault();
+              setChosen(!open);
+            }}
+          >
+            {working ? texts.thinking : texts.thought}
+          </summary>
           <div>
             {steps.map((step) =>
-              step.type === "tool" ? (
+              step.type === "thought" ? (
+                <Thought key={step.id} text={step.text} live={step.live} open={step.live || steps.length === 1} />
+              ) : toolDetails ? (
                 <ToolStep key={step.id} activity={step.activity} live={working} />
               ) : (
-                <Thought key={step.id} text={step.text} live={step.live} open={step.live || steps.length === 1} />
+                <ToolRow key={step.id} step={step} running={running} />
               ),
             )}
           </div>
@@ -99,14 +133,25 @@ function withTrace(adapter: StreamProtocolAdapter, storeOf: (response: Response)
           continue;
         }
         if (event.type === EventType.TOOL_CALL_START) store?.called(event.toolCallId);
+        if (event.type === EventType.TOOL_CALL_START || event.type === EventType.TOOL_CALL_RESULT) store?.note(event.toolCallId, event as ToolNote);
         yield event;
       }
     },
   };
 }
 
-/** Any backend's llm, with answers shown as they stream and a trace of how each came about. */
-export function chatInterface(backend: ChatLLM, library: PreviewLibrary) {
+/** The messages as they are saved: each call with the title and summary that the stream gave it. */
+export function withNotes(messages: Message[]): Message[] {
+  let notes: ReadonlyMap<string, ToolNote> | undefined;
+  return messages.map((message) => {
+    if (message.role === "user") notes = reasoning.get(message)?.read().notes;
+    if (message.role !== "assistant" || !message.toolCalls?.some((call) => notes?.has(call.id))) return message;
+    return { ...message, toolCalls: message.toolCalls.map((call) => ({ ...call, ...notes!.get(call.id) })) };
+  });
+}
+
+/** toolDetails: each call opens to its arguments and result, for readers who may see them. */
+export function chatInterface(backend: ChatLLM, library: PreviewLibrary, { toolDetails = false } = {}) {
   const asked = new WeakMap<Response, ReasoningStore>();
   const llm: ChatLLM = {
     streamProtocol: withPreviews(withTrace(backend.streamProtocol, (response) => asked.get(response)), library),
@@ -124,5 +169,6 @@ export function chatInterface(backend: ChatLLM, library: PreviewLibrary) {
       return response;
     },
   };
-  return { llm, components: { UserMessage: QuestionWithTrace, ToolCallTimeline: NoTimeline } };
+  const UserMessage = ({ message }: { message: UserMessage }) => <QuestionWithTrace message={message} toolDetails={toolDetails} />;
+  return { llm, components: { UserMessage, ToolCallTimeline: NoTimeline } };
 }

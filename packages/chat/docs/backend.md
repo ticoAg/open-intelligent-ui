@@ -81,11 +81,11 @@ data: {"type":"response.output_text.delta","item_id":"1","delta":" tomorrow.\")]
 | Event | Meaning |
 |---|---|
 | `{"type":"response.output_text.delta","item_id":"1","delta":"…"}` | More of the answer, exactly as the model wrote it. Keep one `item_id` for the whole text. |
-| `{"type":"response.reasoning_text.delta","delta":"…"}` | More of the model's reasoning, shown above the answer. `response.reasoning_summary_text.delta` works too. |
-| `{"type":"response.output_item.added","item":{"type":"function_call","id":"a","call_id":"a","name":"find_order"}}` | A tool runs. |
-| `{"type":"response.function_call_arguments.delta","item_id":"a","delta":"…"}` | Its arguments, if you want them shown. |
+| `{"type":"response.reasoning_text.delta","delta":"…"}` | More of the model's [reasoning](#reasoning-and-tools). `response.reasoning_summary_text.delta` works too. |
+| `{"type":"response.output_item.added","item":{"type":"function_call","id":"a","call_id":"a","name":"find_order","title":"…","summary":"…"}}` | A tool runs. `title` and `summary` are optional. |
+| `{"type":"response.function_call_arguments.delta","item_id":"a","delta":"…"}` | Its arguments. Optional. |
 | `{"type":"response.function_call_arguments.done","item_id":"a"}` | They are complete. |
-| `{"type":"response.output_item.added","item":{"type":"function_call_output","id":"b","call_id":"a","output":"…"}}` | Its result. The chat shows it when the user opens the call. |
+| `{"type":"response.output_item.added","item":{"type":"function_call_output","id":"b","call_id":"a","output":"…","title":"…","summary":"…","status":"failed"}}` | Its result. `title`, `summary` and `status` are optional. |
 | `{"type":"error","message":"…"}` | The answer failed. The text so far stays. |
 
 All other events are ignored. End the response when the answer is complete.
@@ -94,6 +94,36 @@ All other events are ignored. End the response when the answer is complete.
 - When the user stops an answer, the connection closes: stop the model too.
 - Text after a tool call is a new message: give it a new `item_id`.
 - **Status 204** says that the question is taken and no answer follows now, because [a person will reply](#replies-from-people).
+
+### Reasoning and tools
+
+Reasoning and tool calls show between the question and the answer. They are open while the answer is on the way and fold into one line once it is complete; a reader who opens or closes it decides from then on. Nothing shows when there is neither.
+
+Each call is one line: in progress, done or failed, then its `title` and, if there is one, its `summary`. Both are your own words for the reader, in their language; a later one replaces an earlier one, so the result can say what came of it. Without a `title` the line is named after the tool, such as "Used find order", unless the app's `toolLabels` name it.
+
+- A call is done once its `function_call_output` arrives, and failed if that has `"status": "failed"`. **Send an output for every call:** one that still has none when the answer ends, fails or is stopped shows as failed.
+- Arguments and results are not shown, unless the app sets `toolDetails`. They still reach the browser, so leave out the arguments and send an empty `output` where they are not for the reader.
+
+A complete answer with both:
+
+```
+data: {"type":"response.reasoning_text.delta","delta":"Order 1042. "}
+
+data: {"type":"response.reasoning_text.delta","delta":"I look it up, then ask the carrier."}
+
+data: {"type":"response.output_item.added","item":{"type":"function_call","id":"c1","call_id":"c1","name":"find_order","title":"Looking up your order"}}
+
+data: {"type":"response.output_item.added","item":{"type":"function_call_output","id":"o1","call_id":"c1","output":"","title":"Found your order","summary":"Shipped yesterday"}}
+
+data: {"type":"response.output_item.added","item":{"type":"function_call","id":"c2","call_id":"c2","name":"track_parcel","title":"Asking the carrier"}}
+
+data: {"type":"response.output_item.added","item":{"type":"function_call_output","id":"o2","call_id":"c2","output":"","status":"failed","summary":"The carrier did not answer"}}
+
+data: {"type":"response.output_text.delta","item_id":"m1","delta":"root = Col([Text(\"It shipped yesterday."}
+
+data: {"type":"response.output_text.delta","item_id":"m1","delta":"\")])"}
+
+```
 
 Try it without the chat, with an `Authorization` header if you check one:
 
@@ -129,9 +159,20 @@ What to store:
 
 - **The question:** the last message of `POST /chat`, once you accept it. Not when you refuse it, with a 429 for example.
 - **The answer:** its complete text, unchanged. If it failed or the user stopped it, what there is so far.
-- **Tool calls,** if you want them to be there after a reload: the `function_call` item, with its `arguments`, and the `function_call_output` item, between the texts before and after them. Give each an `id`.
+- **Tool calls,** if you want them to be there after a reload: the `function_call` item, with its `arguments`, and the `function_call_output` item, between the texts before and after them. Give each an `id`, and keep their `title`, `summary` and `status`.
+- **Reasoning,** if it should show again: a `reasoning` item before the call or the answer it led to.
 
-Reasoning is not kept, and neither is what a user typed or ticked inside an answer.
+```json
+[
+  { "id": "m1", "type": "message", "role": "user", "content": "Where is order 1042?" },
+  { "id": "r1", "type": "reasoning", "summary": [{ "type": "summary_text", "text": "Order 1042. I look it up." }] },
+  { "id": "c1", "type": "function_call", "call_id": "c1", "name": "find_order", "arguments": "{}", "title": "Looking up your order" },
+  { "id": "o1", "type": "function_call_output", "call_id": "c1", "output": "", "title": "Found your order", "summary": "Shipped yesterday" },
+  { "id": "m2", "type": "message", "role": "assistant", "content": "root = Col([Text(\"It shipped yesterday.\")])" }
+]
+```
+
+None of these additions comes back to you in `messages`, and neither is what a user typed or ticked inside an answer kept.
 
 ## Shared documents
 

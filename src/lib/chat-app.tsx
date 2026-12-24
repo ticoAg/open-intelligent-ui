@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps,
 import { answerMessage } from "./chat-answer";
 import type { ChatBackend } from "./chat-backend";
 import { DocPane, DocPaneProvider, docSessions, DocToggle, OpenDoc, withDocument, type AppDocument } from "./chat-doc";
-import { chatInterface } from "./chat-interface";
+import { chatInterface, withNotes } from "./chat-interface";
 import { HandledBy, Replies, Reply, withReplies } from "./chat-replies";
 import { localChatStorage, localDocs, SaveMessages } from "./chat-storage";
 import { defaultTexts, TextsContext, type ChatTexts } from "./chat-texts";
@@ -45,6 +45,8 @@ export type AppOptions<T = unknown> = {
   backend: ChatBackend;
   starters: ComponentProps<typeof AgentInterface>["starters"];
   toolLabels?: ComponentProps<typeof ToolLabelsProvider>["labels"];
+  /** Tool calls open to their arguments and results. Only for readers who may see them. */
+  toolDetails?: boolean;
   /** The chat's own words, e.g. chineseTexts. */
   texts?: Partial<ChatTexts>;
   /** Sites besides the chat's own that may embed it, e.g. "https://shop.example.com"; "*" for any. */
@@ -56,10 +58,12 @@ export type AppOptions<T = unknown> = {
 /** One app, defined once per page load; <Chat> shows it. */
 export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
   const { library } = app;
-  const storage = backend.storage ?? (typeof window === "undefined" ? undefined : localChatStorage(app.id));
+  const store = backend.storage ?? (typeof window === "undefined" ? undefined : localChatStorage(app.id));
+  const save = store?.saveMessages;
+  const storage = save ? { ...store, saveMessages: ((id, messages) => save(id, withNotes(messages))) satisfies typeof save } : store;
   // The view takes the T that this app's own schema checked.
   const doc = document && { document: document as unknown as AppDocument, sessions: docSessions(document, backend.docs ?? localDocs(app.id)) };
-  const { llm, components } = chatInterface(doc ? withDocument(backend.llm, doc.sessions) : backend.llm, library);
+  const { llm, components } = chatInterface(doc ? withDocument(backend.llm, doc.sessions) : backend.llm, library, { toolDetails: app.toolDetails });
   const { UserMessage: Question } = components;
   const texts = { ...defaultTexts, ...app.texts };
   return {

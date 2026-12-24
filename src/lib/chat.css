@@ -96,6 +96,7 @@
 
 .chat-trace > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 4px 0 8px 5px;
   border-left: 2px solid color-mix(in srgb, currentColor 25%, transparent);
@@ -104,6 +105,51 @@
 
 .chat-trace > div > * {
   min-width: 0;
+}
+
+.chat-tool {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.chat-shell .chat-tool > svg {
+  flex: none;
+  margin-top: 5px;
+}
+
+.chat-tool > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-tool small {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  opacity: 0.8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-tool[data-state="failed"] > svg {
+  color: var(--openui-text-danger-primary, #c0362c);
+}
+
+.chat-tool[data-state="running"] > svg {
+  animation: chat-spin 1s linear infinite;
+}
+
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-tool[data-state="running"] > svg {
+    animation: none;
+  }
 }
 
 .chat-thought > summary {
