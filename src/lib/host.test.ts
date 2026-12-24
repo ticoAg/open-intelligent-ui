@@ -116,3 +116,31 @@ describe("a chat that mounts twice", () => {
     expect(await (await response).text()).toBe("Bearer a");
   });
 });
+
+describe("Escape in the chat", () => {
+  it("asks the host to close the panel, unless the key was for something else", async () => {
+    vi.resetModules();
+    const parent = { postMessage: vi.fn() };
+    const page = Object.assign(new EventTarget(), { parent, location: { search: "?embed", origin: "https://chat.example.com" } });
+    vi.stubGlobal("window", page);
+    const { connectHost } = await import("./host");
+    const disconnect = connectHost(() => {});
+    const port = { postMessage: vi.fn() };
+    page.dispatchEvent(Object.assign(new Event("message"), { source: parent, origin: "https://chat.example.com", data: { type: "oiu:init", version: 1 }, ports: [port] }));
+    port.postMessage.mockClear();
+
+    const press = (key: string, more: object = {}, used = false) => {
+      const event = Object.assign(new Event("keydown", { cancelable: true }), { key, isComposing: false, keyCode: 27, ...more });
+      if (used) event.preventDefault(); // a menu or a dialog closed on it
+      page.dispatchEvent(event);
+    };
+    press("Enter");
+    press("Escape", { isComposing: true });
+    press("Escape", { keyCode: 229 });
+    press("Escape", {}, true);
+    expect(port.postMessage).not.toHaveBeenCalled();
+    press("Escape");
+    expect(port.postMessage.mock.calls).toEqual([[{ type: "close" }]]);
+    disconnect?.();
+  });
+});

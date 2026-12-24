@@ -4,6 +4,7 @@ import { useThread, useThreadList, type AssistantMessage, type Message, type Use
 import { BuiltinActionType, buildMessage, parseMessage, Renderer, type ActionEvent, type Library } from "@openuidev/react-lang";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { runLibraryAction } from "./actions";
+import { ThreadIdContext } from "./chat-context";
 import { AskContext } from "./follow-ups";
 import { actInHost, hostState } from "./host";
 import { sameData, type DocSession } from "./shared-doc";
@@ -57,6 +58,7 @@ export function Program({ message, isStreaming, library, session }: ProgramProps
   const processMessage = useThread((s) => s.processMessage);
   const updateMessage = useThread((s) => s.updateMessage);
   const readOnly = useReadOnly();
+  const threadId = useThreadList((s) => s.selectedThreadId);
   const latest = useThread((s) => isLast(s.messages, message.id));
   const isRunning = useThread((s) => s.isRunning);
   // A message sent during an answer would be dropped.
@@ -101,9 +103,11 @@ export function Program({ message, isStreaming, library, session }: ProgramProps
   }, [processMessage, readOnly]);
 
   return content && (
-    <AskContext value={ask}>
-      <Renderer key={refused} response={content} library={library} isStreaming={isStreaming} initialState={initialState} onStateUpdate={onStateUpdate} onAction={act} />
-    </AskContext>
+    <ThreadIdContext value={threadId}>
+      <AskContext value={ask}>
+        <Renderer key={refused} response={content} library={library} isStreaming={isStreaming} initialState={initialState} onStateUpdate={onStateUpdate} onAction={act} />
+      </AskContext>
+    </ThreadIdContext>
   );
 }
 

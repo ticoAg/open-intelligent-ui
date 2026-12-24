@@ -100,14 +100,27 @@ export function connectHost(say: (text: string) => void, origins?: readonly stri
     });
     connected();
   }
+  // Escape closes the panel, unless something here had a use for it: a menu or a
+  // dialog, or text that is being composed, which Safari tells only by 229.
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) closeInHost();
+  }
+  window.addEventListener("keydown", onKey);
   window.addEventListener("message", onWindow);
   window.parent.postMessage({ type: "oiu:ready", version: VERSION }, "*");
-  return () => window.removeEventListener("message", onWindow);
+  return () => {
+    window.removeEventListener("keydown", onKey);
+    window.removeEventListener("message", onWindow);
+  };
 }
 
 export const closeInHost = () => port?.postMessage({ type: "close" });
 export const docInHost = (doc: { threadId: string; rev: number }) => port?.postMessage({ type: "doc", doc });
 export const replyInHost = (message: { threadId: string; id: string }) => port?.postMessage({ type: "message", message });
+/** For the host's analytics. What was said stays here. */
+export const sentInHost = (sent: { threadId: string; first: boolean }) => port?.postMessage({ type: "sent", sent });
+/** The open conversation, null for a new one, so that the host can open it again. */
+export const threadInHost = (threadId: string | null) => port?.postMessage({ type: "thread", threadId });
 export const actInHost = (action: HostAction) => port?.postMessage({ type: "action", action });
 
 async function askHost(): Promise<string | null> {

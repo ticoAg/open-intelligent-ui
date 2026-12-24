@@ -49,6 +49,8 @@ export const app = defineApp({
   localize: (locale) => (locale.startsWith("zh") ? { texts: chineseTexts, welcome: "需要什么帮助？" } : {}),
   toolLabels: { find_order: { running: "Looking up the order", done: "Looked up the order", failed: "Could not look it up" } },
   toolDetails: false,                                 // true: calls open to their arguments and results
+  threadList: true,                                   // false: one conversation at a time, no list of them
+  deleteThreads: true,                                // false: for a backend that cannot delete one
   embedOrigins: ["https://www.example.com"],          // sites that may embed the chat
   notice: <p>Answers can be wrong.</p>,               // under the chat
 });
@@ -82,6 +84,18 @@ export const library = baseLibrary.extend({ components: { add: [OrderStatus] } }
 Only add parameters at the end of a component. Saved answers name them by position, so a change of order breaks old conversations.
 
 An action defined with `defineAction` that the chat does not know reaches the page around it as `onEvent("action")`.
+
+A component that sends something itself, such as a contact form, gets the open conversation and the backend's fetch, which carries the token:
+
+```tsx
+import { defineComponent, useChatFetch, useThreadId } from "@ticoag/open-intelligent-ui/library";
+
+function Subscribe() {
+  const threadId = useThreadId();
+  const send = useChatFetch();
+  return <button onClick={() => void send("https://api.example.com/subscribe", { method: "POST", body: JSON.stringify({ threadId }) })}>Keep me posted</button>;
+}
+```
 
 ### Follow-up questions
 
@@ -196,13 +210,19 @@ To fill an element instead, or to talk to the chat:
     readOnly: false,         // true: only to look at
     locale: "zh-CN",         // the reader's language, for the app's `localize`
     labels: { open: "打开聊天", close: "关闭聊天", title: "聊天" },  // the button and the frame, in it
-    onEvent(name, data) {},  // open, close, error, doc, action, message
+    button: true,            // false: no corner button; open the panel from your own
+    onEvent(name, data) {},  // open, close, sent, thread, error, doc, action, message
   });
-  chat.say("Where is my order?");       // also open(), close(), remove()
+  chat.say("Where is my order?");       // also load(), open(), close(), remove()
   chat.setContext({ product: 42 });     // what the user is looking at
 </script>
 ```
 
+- **Your own button.** With `button: false` the panel still opens in the corner, by `open()`, `say()` and `close()`, and the chat has a close button of its own, also on a computer. `close()` gives the focus back to what had it before. `onEvent("open")` and `onEvent("close")` say which it is.
+- **Escape** closes the panel from inside the chat, unless a menu or a dialog there takes the key, or text is being composed.
+- **Before it opens.** `load()` fetches the chat without opening it, for example when the pointer reaches your button. `say`, `setContext` and `getToken` work before the panel was ever opened: `say` opens it and sends once the chat, and the conversation named by `thread`, are there.
+- **The conversation.** `onEvent("thread", { threadId })` says which conversation is open, `null` for a new one. Keep it, and give it to `mount` as `thread` next time. If the backend answers 404 for it, the chat starts a new one and says so.
+- **Analytics.** `onEvent("sent", { threadId, first })` says that the backend took a message of the user's, typed, clicked or said by your page, and whether it was the first of its thread. A refused one (4xx, 5xx) does not count. The words are not passed on.
 - **Which sites.** Only pages on the chat's own origin can embed it, because a page can ask questions for the user. List others in `embedOrigins`; `"*"` allows any. To keep other sites from framing the page at all, also send `Content-Security-Policy: frame-ancestors 'self' https://www.example.com`.
 - **Token.** Each request to your backend carries what `getToken` returns as `Authorization: Bearer`.
 - **Actions.** `onEvent("action", { name, params })` is an action of an answer that the chat leaves to the page. The model wrote the parameters: check them.

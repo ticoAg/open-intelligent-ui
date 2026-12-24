@@ -142,7 +142,9 @@ Without these routes, conversations stay in the user's browser.
 | `POST /threads/create` with `{ "messages": [first question] }` | The new thread. The question itself then comes with `POST /chat`, so do not store it here. |
 | `GET /threads/get/{id}` | A list of the thread's messages, oldest first |
 | `PATCH /threads/update/{id}` with the thread | The thread. Only the title can have changed |
-| `DELETE /threads/delete/{id}` | Anything |
+| `DELETE /threads/delete/{id}` | Anything. Without it, set `deleteThreads: false` in the app |
+
+A thread that is gone, or is not the user's, is status 404 at `/threads/get/{id}`: a chat that was asked to open it starts a new one.
 
 A thread is `{ "id": "t1", "title": "My order", "createdAt": "2026-12-23T09:00:00Z" }`. You make up the title, for example from the first question.
 

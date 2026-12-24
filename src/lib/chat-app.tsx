@@ -3,17 +3,18 @@
 import { AgentInterface, IconButton, ToolLabelsProvider, useThread, useThreadList, type UserMessage } from "@openuidev/react-ui";
 import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import type { Library } from "@openuidev/react-lang";
-import { X } from "lucide-react";
+import { SquarePen, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { answerMessage } from "./chat-answer";
 import type { ChatBackend } from "./chat-backend";
+import { FetchContext } from "./chat-context";
 import { DocPane, DocPaneProvider, docSessions, DocToggle, OpenDoc, withDocument, type AppDocument } from "./chat-doc";
 import { chatInterface, withNotes } from "./chat-interface";
 import { HandledBy, Replies, Reply, withReplies } from "./chat-replies";
 import { localChatStorage, localDocs, SaveMessages } from "./chat-storage";
 import { defaultTexts, TextsContext, type ChatTexts } from "./chat-texts";
 import { webUrl } from "./components/style";
-import { closeInHost, connectHost, hostState } from "./host";
+import { closeInHost, connectHost, hostFetch, hostState, threadInHost } from "./host";
 import { MediaProvider } from "./media";
 import { isReply } from "./replies";
 import type { Sender } from "./reply-content";
@@ -48,6 +49,10 @@ export type AppOptions<T = unknown> = {
   toolLabels?: ComponentProps<typeof ToolLabelsProvider>["labels"];
   /** Tool calls open to their arguments and results. Only for readers who may see them. */
   toolDetails?: boolean;
+  /** false: one conversation at a time, with no list of them. A new one can still be started. */
+  threadList?: boolean;
+  /** false: no way to delete a conversation, for a backend without that route. */
+  deleteThreads?: boolean;
   /** The chat's own words, e.g. chineseTexts. */
   texts?: Partial<ChatTexts>;
   /** Sites besides the chat's own that may embed it, e.g. "https://shop.example.com"; "*" for any. */
@@ -82,6 +87,7 @@ export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
   return {
     ...app,
     storage: storage && withReplies(storage),
+    fetch: backend.fetch ?? hostFetch,
     media: backend.media ?? null,
     subscribe: backend.subscribe,
     words,
@@ -102,11 +108,49 @@ export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
   };
 }
 
-/** Opens the conversation that the host page, or the address, names. */
-function OpenThread({ id }: { id: string }) {
+/** restStorage says the status in its message; another store can set `status`. */
+const isMissing = (error: Error | null) => !!error && ((error as Error & { status?: number }).status === 404 || /failed: 404\b/.test(error.message));
+
+/** Opens the conversation that the host page, or the address, names; a new one when it is gone. */
+function OpenThread({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
   const selectThread = useThreadList((s) => s.selectThread);
-  useEffect(() => selectThread(id), [selectThread, id]);
+  const switchToNewThread = useThreadList((s) => s.switchToNewThread);
+  const selected = useThreadList((s) => s.selectedThreadId);
+  const loading = useThread((s) => s.isLoadingMessages);
+  const error = useThread((s) => s.threadError);
+  const [asked, setAsked] = useState<string>();
+  useEffect(() => {
+    selectThread(id);
+    setAsked(id);
+  }, [selectThread, id]);
+  const done = useRef<string>(undefined);
+  useEffect(() => {
+    if (asked !== id || loading || done.current === id) return;
+    done.current = id;
+    if (selected === id && isMissing(error)) {
+      switchToNewThread();
+      threadInHost(null);
+    }
+    onOpen(id);
+  }, [asked, id, loading, selected, error, switchToNewThread, onOpen]);
   return null;
+}
+
+/** Tells the host page which conversation is open, once the one it named has been. */
+function ReportThread({ ready }: { ready: boolean }) {
+  const selected = useThreadList((s) => s.selectedThreadId);
+  const reported = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || selected === reported.current) return;
+    reported.current = selected;
+    threadInHost(selected);
+  }, [ready, selected]);
+  return null;
+}
+
+function NewThread({ label }: { label: string }) {
+  const switchToNewThread = useThreadList((s) => s.switchToNewThread);
+  return <IconButton size="medium" variant="tertiary" icon={<SquarePen size="1em" />} aria-label={label} onClick={switchToNewThread} />;
 }
 
 /** The empty page has an input of its own, which takes no placeholder. */
@@ -118,21 +162,25 @@ function WelcomePlaceholder({ text }: { text: string }) {
   return null;
 }
 
-/** Sends what the host page says for the user, one at a time and after the answer in progress. */
-function HostMessages({ readOnly, origins }: { readOnly: boolean; origins?: readonly string[] }) {
+/**
+ * Sends what the host page says for the user, one at a time and after the answer
+ * in progress. Not ready: the conversation the page names is still being opened,
+ * and a message sent now would start another one.
+ */
+function HostMessages({ readOnly, ready, origins }: { readOnly: boolean; ready: boolean; origins?: readonly string[] }) {
   const processMessage = useThread((s) => s.processMessage);
-  const isRunning = useThread((s) => s.isRunning);
+  const busy = useThread((s) => s.isRunning || s.isLoadingMessages);
   const [waiting, setWaiting] = useState<string[]>([]);
   const sending = useRef(false);
   useEffect(() => connectHost((text) => setWaiting((list) => [...list, text]), origins), [origins]);
   useEffect(() => {
-    if (readOnly || isRunning || sending.current || !waiting.length) return;
+    if (readOnly || busy || !ready || sending.current || !waiting.length) return;
     sending.current = true; // a message sent during an answer would be dropped
     void processMessage({ role: "user", content: waiting[0] }).finally(() => {
       sending.current = false;
       setWaiting((list) => list.slice(1));
     });
-  }, [readOnly, isRunning, waiting, processMessage]);
+  }, [readOnly, busy, ready, waiting, processMessage]);
   return null;
 }
 
@@ -143,14 +191,18 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
   useUpstreamTexts(texts);
   const toggle = app.doc && <DocToggle {...app.doc} />;
   const [handledBy, setHandledBy] = useState<Sender | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  const ready = !thread || opened === thread;
+  const single = app.threadList === false;
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
   return (
     <TextsContext value={texts}>
       <ThemeProvider mode={theme}>
         <MediaProvider value={app.media}>
+          <FetchContext value={app.fetch}>
           <ToolLabelsProvider labels={words.toolLabels}>
             <DocPaneProvider>
-              <div className="chat-shell" lang={locale ?? undefined} data-readonly={readOnly || undefined} style={{ "--text-new-chat": JSON.stringify(texts.newChat), "--text-threads": JSON.stringify(texts.threads) } as CSSProperties}>
+              <div className="chat-shell" lang={locale ?? undefined} data-readonly={readOnly || undefined} data-single={single || undefined} data-keep={app.deleteThreads === false || undefined} style={{ "--text-new-chat": JSON.stringify(texts.newChat), "--text-threads": JSON.stringify(texts.threads) } as CSSProperties}>
                 {handledBy && <HandledBy sender={handledBy} />}
                 <AgentInterface
                   {...app.chat}
@@ -170,9 +222,23 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                       }
                     />
                   )}
-                  <AgentInterface.ThreadHeader showChatTitle={false} showChatActions={!readOnly} end={toggle} />
+                  <AgentInterface.ThreadHeader
+                    showChatTitle={false}
+                    showChatActions={!readOnly && !single}
+                    end={
+                      single && !readOnly ? (
+                        <>
+                          {toggle}
+                          <NewThread label={texts.newChat} />
+                        </>
+                      ) : (
+                        toggle
+                      )
+                    }
+                  />
                   <AgentInterface.Composer placeholder={texts.placeholder}>{readOnly ? <span /> : undefined}</AgentInterface.Composer>
-                  {thread && <OpenThread id={thread} />}
+                  {thread && <OpenThread id={thread} onOpen={setOpened} />}
+                  <ReportThread ready={ready} />
                   {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} onHandling={setHandledBy} />}
                   <AgentInterface.Welcome
                     image={app.image}
@@ -181,7 +247,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                     glowAnimation
                   />
                   <WelcomePlaceholder text={texts.placeholder} />
-                  <HostMessages readOnly={readOnly} origins={app.embedOrigins} />
+                  <HostMessages readOnly={readOnly} ready={ready} origins={app.embedOrigins} />
                   {app.doc && <DocPane {...app.doc} />}
                   {!readOnly && app.storage?.saveMessages && <SaveMessages save={app.storage.saveMessages} />}
                 </AgentInterface>
@@ -189,6 +255,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
               </div>
             </DocPaneProvider>
           </ToolLabelsProvider>
+          </FetchContext>
         </MediaProvider>
       </ThemeProvider>
     </TextsContext>

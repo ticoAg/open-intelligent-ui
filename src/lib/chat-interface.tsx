@@ -8,7 +8,8 @@ import { Check, LoaderCircle, X } from "lucide-react";
 import { memo, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
 import { TextsContext } from "./chat-texts";
-import { outgoing } from "./replies";
+import { sentInHost } from "./host";
+import { isReply, outgoing } from "./replies";
 import { createReasoning, noReasoning, traceSteps, type ToolNote, type TraceStep } from "./trace";
 
 // The SDK sends the same user message object it renders. Keep the reasoning
@@ -153,15 +154,23 @@ export function withNotes(messages: Message[]): Message[] {
 /** toolDetails: each call opens to its arguments and result, for readers who may see them. */
 export function chatInterface(backend: ChatLLM, library: PreviewLibrary, { toolDetails = false } = {}) {
   const asked = new WeakMap<Response, ReasoningStore>();
+  const refused = new WeakSet<Message>(); // questions the backend did not take
   const llm: ChatLLM = {
     streamProtocol: withPreviews(withTrace(backend.streamProtocol, (response) => asked.get(response)), library),
     async send(params) {
+      const question = params.messages.at(-1);
       const messages = outgoing(params.messages).map((message) =>
         message.role === "assistant" && message.content ? { ...message, content: withoutPreviews(message.content) } : message,
       );
-      const response = await backend.send({ ...params, messages });
-      const question = params.messages.at(-1);
+      let response: Response | undefined;
+      try {
+        response = await backend.send({ ...params, messages });
+      } finally {
+        if (question && !response?.ok) refused.add(question);
+      }
       if (response.ok && question?.role === "user") {
+        const first = params.messages.filter((m) => m.role === "user" && !isReply(m) && !refused.has(m)).length === 1;
+        sentInHost({ threadId: params.threadId, first });
         const store = reasoningFor(question);
         store.reset(); // a question can be sent again
         asked.set(response, store);

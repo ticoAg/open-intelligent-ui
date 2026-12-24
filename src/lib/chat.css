@@ -361,6 +361,18 @@
   display: none;
 }
 
+/* One conversation at a time: no list of them, and so no way to it. */
+.chat-shell[data-single] :is(.openui-agent-sidebar-container, .openui-agent-sidebar-resize-edge, .openui-agent-mobile-header > button) {
+  display: none;
+}
+
+/* A backend that keeps every conversation. The menus open outside the chat's element. */
+:root:has(.chat-shell[data-keep]) :is(
+  .openui-agent-thread-header__actions-item--destructive, .openui-agent-thread-button-dropdown-menu-item.openui-button-base-destructive-tertiary
+) {
+  display: none;
+}
+
 /* react-ui fixes these two words of its sidebar; the app's texts take their place. */
 .chat-shell :is(.openui-agent-new-chat-button__label, .openui-agent-thread-list-group) {
   position: relative;
