@@ -250,6 +250,29 @@
   min-height: 0;
 }
 
+/* Questions to ask next. */
+.chat-followups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-shell .chat-followups button {
+  max-width: 100%;
+  padding: 7px 14px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 18px;
+  font-size: 14px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.chat-shell .chat-followups button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* Read-only: one conversation, with nothing to write in or switch with. */
 .chat-shell[data-readonly] :is(
   .openui-agent-sidebar-container, .openui-agent-sidebar-resize-edge, .openui-agent-composer-slot, .openui-agent-conversation-starter,

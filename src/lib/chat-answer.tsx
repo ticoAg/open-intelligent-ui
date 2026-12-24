@@ -4,6 +4,7 @@ import { useThread, useThreadList, type AssistantMessage, type Message, type Use
 import { BuiltinActionType, buildMessage, parseMessage, Renderer, type ActionEvent, type Library } from "@openuidev/react-lang";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { runLibraryAction } from "./actions";
+import { AskContext } from "./follow-ups";
 import { actInHost, hostState } from "./host";
 import { sameData, type DocSession } from "./shared-doc";
 
@@ -36,6 +37,12 @@ export function readAnswer(raw: string, streaming: boolean) {
 
 export const useReadOnly = () => useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer).readOnly;
 
+/** Whether nothing has been said since the message. */
+function isLast(messages: Message[], id: string) {
+  const at = messages.findIndex((m) => m.id === id);
+  return at >= 0 && !messages.slice(at + 1).some((m) => m.role === "user" || (m.role === "assistant" && !!m.content));
+}
+
 const noDoc = { subscribe: () => () => {}, read: () => null };
 
 type ProgramProps = { message: AssistantMessage | UserMessage; isStreaming: boolean; library: Library; session: DocSession | null };
@@ -50,6 +57,13 @@ export function Program({ message, isStreaming, library, session }: ProgramProps
   const processMessage = useThread((s) => s.processMessage);
   const updateMessage = useThread((s) => s.updateMessage);
   const readOnly = useReadOnly();
+  const latest = useThread((s) => isLast(s.messages, message.id));
+  const isRunning = useThread((s) => s.isRunning);
+  // A message sent during an answer would be dropped.
+  const ask = useMemo(
+    () => (latest && !isRunning && !readOnly ? (question: string) => void processMessage({ role: "user", content: question }) : null),
+    [latest, isRunning, readOnly, processMessage],
+  );
   const [refused, setRefused] = useState(0);
   const raw = typeof message.content === "string" ? message.content : "";
   const { content, attributes, state: own } = useMemo(() => readAnswer(raw, isStreaming), [raw, isStreaming]);
@@ -86,7 +100,11 @@ export function Program({ message, isStreaming, library, session }: ProgramProps
     else if (!runLibraryAction(event) && !readOnly) actInHost({ name: event.type, params: event.params });
   }, [processMessage, readOnly]);
 
-  return content && <Renderer key={refused} response={content} library={library} isStreaming={isStreaming} initialState={initialState} onStateUpdate={onStateUpdate} onAction={act} />;
+  return content && (
+    <AskContext value={ask}>
+      <Renderer key={refused} response={content} library={library} isStreaming={isStreaming} initialState={initialState} onStateUpdate={onStateUpdate} onAction={act} />
+    </AskContext>
+  );
 }
 
 type AnswerParts = { library: Library; sessions?: (threadId: string) => DocSession; /** Below an answer. */ after?: (messages: Message[], id: string) => ReactNode };

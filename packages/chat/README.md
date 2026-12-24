@@ -71,11 +71,45 @@ import { defineComponent, library as baseLibrary, promptOptions } from "@ticoag/
 export const library = baseLibrary.extend({ components: { add: [OrderStatus] } });
 ```
 
-`src/library.tsx` in the template shows a whole component. The base library has layout, text, inputs, tables, charts, drawings and about 60 functions for computing in an answer. Export the library and its prompt options from one file: `npm run prompt` turns both into the system prompt for your server.
+`src/library.tsx` in the template shows a whole component. The base library has layout, text, inputs, tables, charts, drawings and about 60 functions for computing in an answer; [pick a few](#fewer-components) for a shorter prompt. Export the library and its prompt options from one file: `npm run prompt` turns both into the system prompt for your server.
 
 Only add parameters at the end of a component. Saved answers name them by position, so a change of order breaks old conversations.
 
 An action defined with `defineAction` that the chat does not know reaches the page around it as `onEvent("action")`.
+
+### Follow-up questions
+
+`FollowUps` offers the next question as up to three buttons. It is not in the base library: add it, and tell the model when to use it.
+
+```tsx
+import { FollowUps, library as baseLibrary } from "@ticoag/open-intelligent-ui/library";
+
+export const library = baseLibrary.extend({ components: { add: [FollowUps] } });
+```
+
+A click sends the question as the user's next message. Only the buttons under the last answer work, and none while an answer is on the way or when the conversation is read-only.
+
+### Fewer components
+
+A chat that answers in a few words needs no charts or forms. `pickComponents` takes some components of a library and none of its functions, so the system prompt lists only those:
+
+```tsx
+import { FollowUps, library as baseLibrary, pickComponents } from "@ticoag/open-intelligent-ui/library";
+
+export const library = pickComponents(baseLibrary, ["Card", "Title", "Text", "List", "ListItem", "Table"], { add: [FollowUps] });
+
+// Write these yourself: the base promptOptions have examples with components and functions this library lacks.
+export const promptOptions = {
+  preamble: "Your entire reply is openui-lang code.",
+  toolCalls: false, bindings: false, builtinFunctions: false,
+  additionalRules: ["Write root first, then the parts in reading order, so the reply shows while it streams."],
+  examples: [`root = Col([a, next])
+a = Text("Take the train: it goes from centre to centre.")
+next = FollowUps(["Which station?", "How early should I book?"])`],
+};
+```
+
+The root component comes along. A name that is not in the library throws, and so does a component left with nothing to hold, such as `Svg` without its shapes. Components that take an action keep the library's actions.
 
 ### Photos and maps
 
