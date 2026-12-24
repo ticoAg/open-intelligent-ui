@@ -32,6 +32,7 @@ type Item = {
   role?: string;
   call_id?: string;
   content?: unknown;
+  arguments?: unknown;
   output?: unknown;
   status?: string;
   title?: unknown;
@@ -70,6 +71,8 @@ function fromItems(items: Item[]): Message[] {
     // The API takes a text as a string too, and that is how toApi sends it: a server may store it so.
     if (typeof item.content === "string") next = { ...item, type: "message", content: [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }] };
     if (item.type === "function_call_output") next = { ...item, output: item.output ?? "" };
+    // A backend may leave out what is not for the reader. OpenUI counts on a string.
+    if (item.type === "function_call" || item.type === "mcp_call") next = { ...item, arguments: item.arguments ?? "" };
     const call = callOf(item);
     if (call) {
       calls.set(call, { ...calls.get(call), ...noteOf(item) });

@@ -110,3 +110,15 @@ describe("OpenAI Responses format", () => {
     await expect(events.next()).rejects.toThrow("lost");
   });
 });
+
+describe("a history whose calls have no arguments", () => {
+  it.each(["function_call", "mcp_call"])("still shows: %s", (type) => {
+    const messages = openAIResponses.messages.fromApi([
+      { id: "q", type: "message", role: "user", content: "Where is my order?" },
+      { id: "c", type, call_id: "c", name: "find_order" },
+      ...(type === "function_call" ? [{ id: "o", type: "function_call_output", call_id: "c" }] : []),
+    ] as never);
+    const calls = messages.flatMap((m) => (m.role === "assistant" ? (m.toolCalls ?? []) : []));
+    expect(calls.map((c) => c.function.arguments)).toEqual([""]);
+  });
+});

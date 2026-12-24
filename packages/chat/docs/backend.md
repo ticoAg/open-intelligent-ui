@@ -102,7 +102,7 @@ Reasoning and tool calls show between the question and the answer. They are open
 Each call is one line: in progress, done or failed, then its `title` and, if there is one, its `summary`. Both are your own words for the reader, in their language; a later one replaces an earlier one, so the result can say what came of it. Without a `title` the line is named after the tool, such as "Used find order", unless the app's `toolLabels` name it.
 
 - A call is done once its `function_call_output` arrives, and failed if that has `"status": "failed"`. **Send an output for every call:** one that still has none when the answer ends, fails or is stopped shows as failed.
-- Arguments and results are not shown, unless the app sets `toolDetails`. They still reach the browser, so leave out the arguments and send an empty `output` where they are not for the reader.
+- Arguments and results are not shown, unless the app sets `toolDetails`. They still reach the browser, so where they are not for the reader, leave out the arguments, in the stream and in the history, and send an empty `output`.
 
 A complete answer with both:
 
@@ -161,14 +161,14 @@ What to store:
 
 - **The question:** the last message of `POST /chat`, once you accept it. Not when you refuse it, with a 429 for example.
 - **The answer:** its complete text, unchanged. If it failed or the user stopped it, what there is so far.
-- **Tool calls,** if you want them to be there after a reload: the `function_call` item, with its `arguments`, and the `function_call_output` item, between the texts before and after them. Give each an `id`, and keep their `title`, `summary` and `status`.
+- **Tool calls,** if you want them to be there after a reload: the `function_call` item and the `function_call_output` item, between the texts before and after them. The call's `arguments` may be left out. Give each an `id`, and keep their `title`, `summary` and `status`.
 - **Reasoning,** if it should show again: a `reasoning` item before the call or the answer it led to.
 
 ```json
 [
   { "id": "m1", "type": "message", "role": "user", "content": "Where is order 1042?" },
   { "id": "r1", "type": "reasoning", "summary": [{ "type": "summary_text", "text": "Order 1042. I look it up." }] },
-  { "id": "c1", "type": "function_call", "call_id": "c1", "name": "find_order", "arguments": "{}", "title": "Looking up your order" },
+  { "id": "c1", "type": "function_call", "call_id": "c1", "name": "find_order", "title": "Looking up your order" },
   { "id": "o1", "type": "function_call_output", "call_id": "c1", "output": "", "title": "Found your order", "summary": "Shipped yesterday" },
   { "id": "m2", "type": "message", "role": "assistant", "content": "root = Col([Text(\"It shipped yesterday.\")])" }
 ]
