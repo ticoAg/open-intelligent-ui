@@ -14,7 +14,7 @@ import { HandledBy, KeepAnswers, Replies, Reply, withReplies } from "./chat-repl
 import { localChatStorage, localDocs, SaveMessages } from "./chat-storage";
 import { defaultTexts, TextsContext, type ChatTexts } from "./chat-texts";
 import { webUrl } from "./components/style";
-import { closeInHost, connectHost, hostFetch, hostState, threadInHost } from "./host";
+import { closeInHost, connectHost, hostFetch, hostState, saidByHost, sendSaid, threadInHost } from "./host";
 import { MediaProvider } from "./media";
 import { isBreak, isReply } from "./replies";
 import type { Sender } from "./reply-content";
@@ -142,14 +142,13 @@ function OpenThread({ id, onOpen }: { id: string; onOpen: (id: string) => void }
 }
 
 /** Tells the host page which conversation is open, once the one it named has been. */
-function ReportThread({ ready }: { ready: boolean }) {
+function ReportThread({ ready, reported }: { ready: boolean; reported: { current: string | null } }) {
   const selected = useThreadList((s) => s.selectedThreadId);
-  const reported = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || selected === reported.current) return;
     reported.current = selected;
     threadInHost(selected);
-  }, [ready, selected]);
+  }, [ready, selected, reported]);
   return null;
 }
 
@@ -175,16 +174,11 @@ function WelcomePlaceholder({ text }: { text: string }) {
 function HostMessages({ readOnly, ready, origins }: { readOnly: boolean; ready: boolean; origins?: readonly string[] }) {
   const processMessage = useThread((s) => s.processMessage);
   const busy = useThread((s) => s.isRunning || s.isLoadingMessages);
-  const [waiting, setWaiting] = useState<string[]>([]);
-  const sending = useRef(false);
-  useEffect(() => connectHost((text) => setWaiting((list) => [...list, text]), origins), [origins]);
+  const waiting = useSyncExternalStore(hostState.subscribe, saidByHost.read, saidByHost.readOnServer);
+  useEffect(() => connectHost(origins), [origins]);
   useEffect(() => {
-    if (readOnly || busy || !ready || sending.current || !waiting.length) return;
-    sending.current = true; // a message sent during an answer would be dropped
-    void processMessage({ role: "user", content: waiting[0] }).finally(() => {
-      sending.current = false;
-      setWaiting((list) => list.slice(1));
-    });
+    if (readOnly || busy || !ready) return; // a message sent during an answer would be dropped
+    sendSaid((content) => processMessage({ role: "user", content }));
   }, [readOnly, busy, ready, waiting, processMessage]);
   return null;
 }
@@ -197,6 +191,9 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
   const toggle = app.doc && <DocToggle {...app.doc} />;
   const [handledBy, setHandledBy] = useState<Sender | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
+  // What must outlive the components inside AgentInterface, which a change between the wide and the narrow layout mounts anew.
+  const reported = useRef<string | null>(null);
+  const followed = useRef<string>(undefined);
   const ready = !thread || opened === thread;
   const single = app.threadList === false;
   // The library reads its mode from its own ThemeProvider, not from AgentInterface's theme.
@@ -242,10 +239,10 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                     }
                   />
                   <AgentInterface.Composer placeholder={texts.placeholder}>{readOnly ? <span /> : undefined}</AgentInterface.Composer>
-                  {thread && <OpenThread id={thread} onOpen={setOpened} />}
-                  <ReportThread ready={ready} />
+                  {thread && !ready && <OpenThread id={thread} onOpen={setOpened} />}
+                  <ReportThread ready={ready} reported={reported} />
                   <KeepAnswers />
-                  {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} onHandling={setHandledBy} />}
+                  {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} onHandling={setHandledBy} followed={followed} />}
                   <AgentInterface.Welcome
                     image={app.image}
                     title={words.welcome}

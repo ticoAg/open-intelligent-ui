@@ -44,9 +44,12 @@ export function stateIn(search: string): HostState {
 
 let state = typeof window === "undefined" || embedded ? initial : stateIn(window.location.search);
 const listeners = new Set<() => void>();
+function changed() {
+  for (const notify of listeners) notify();
+}
 function setState(next: Partial<HostState>) {
   state = { ...state, ...next };
-  for (const notify of listeners) notify();
+  changed();
 }
 export const hostState = {
   subscribe(listener: () => void) {
@@ -61,17 +64,44 @@ let context: unknown;
 /** What the host page says the user is looking at, as AG-UI context entries. */
 export const hostContext = () => (context == null ? [] : [{ description: "The page the user is looking at", value: JSON.stringify(context) }]);
 
+// What the host page said for the user and the chat has not sent yet. It waits
+// here, not in a component: a narrow chat mounts its components twice, and the
+// first ones may already have heard it.
+let said: readonly string[] = [];
+let sending = false;
+let linked = false; // the components mounted now have their channel to the host
+const nothing: readonly string[] = [];
+/** For useSyncExternalStore with hostState.subscribe: a new list each time there may be something to send. */
+export const saidByHost = { read: () => said, readOnServer: () => nothing };
+function keep(list: readonly string[]) {
+  said = [...list];
+  changed();
+}
+
+/** Sends the message that has waited longest, unless one is being sent or the channel is not there yet. */
+export function sendSaid(send: (text: string) => Promise<unknown>) {
+  const [text, ...rest] = said;
+  if (text === undefined || sending || !linked) return;
+  sending = true;
+  keep(rest);
+  void send(text).finally(() => {
+    sending = false;
+    keep(said);
+  });
+}
+
 let port: MessagePort | undefined;
 let connected = () => {};
 const connection = new Promise<void>((resolve) => { connected = resolve; });
 const asked = new Map<number, { resolve(token: string | null): void; reject(error: Error): void }>();
 let lastId = 0;
 
-/** Tells the host the chat is up, and passes on what the host says for the user. */
-export function connectHost(say: (text: string) => void, origins?: readonly string[]): (() => void) | undefined {
+/** Tells the host the chat is up, and takes what the host says for the user. */
+export function connectHost(origins?: readonly string[]): (() => void) | undefined {
   if (!embedded) return;
+  linked = false; // until the answer to "ready": the loader closes a channel it replaces
   function onPort({ data }: MessageEvent<FromHost>) {
-    if (data.type === "say") say(data.text);
+    if (data.type === "say") keep([...said, data.text]);
     if (data.type === "context") context = data.value;
     if (data.type === "closable") setState({ closable: data.value });
     if (data.type === "token") {
@@ -98,6 +128,8 @@ export function connectHost(say: (text: string) => void, origins?: readonly stri
       readOnly: data.readOnly === true,
       locale: typeof data.locale === "string" && data.locale ? data.locale : null,
     });
+    linked = true;
+    keep(said);
     connected();
   }
   // Escape closes the panel, unless something here had a use for it: a menu or a
@@ -109,6 +141,7 @@ export function connectHost(say: (text: string) => void, origins?: readonly stri
   window.addEventListener("message", onWindow);
   window.parent.postMessage({ type: "oiu:ready", version: VERSION }, "*");
   return () => {
+    linked = false;
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("message", onWindow);
   };

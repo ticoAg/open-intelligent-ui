@@ -101,6 +101,60 @@ describe("a chat for a host page", () => {
   });
 });
 
+// A narrow chat mounts twice: what the host said to the first mount goes with neither lost nor repeated.
+describe("a chat in the loader's frame", () => {
+  const parent = { postMessage: vi.fn() };
+  const own = window.parent;
+  let unmount = () => {};
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/?embed");
+    Object.defineProperty(window, "parent", { value: parent, configurable: true });
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => {
+    unmount();
+    Object.defineProperty(window, "parent", { value: own, configurable: true });
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it("sends what the host said before the chat was mounted again, once", async () => {
+    vi.resetModules();
+    const { Chat, defineApp } = await import("./chat-app");
+    const send = vi.fn(async (_: unknown) => new Response(null, { status: 204 }));
+    let arrive = () => {};
+    const history = new Promise<void>((resolve) => { arrive = resolve; });
+    const thread: ThreadStore["thread"] = {
+      listThreads: async () => ({ threads: [] }),
+      getMessages: async () => { await history; return []; }, // the named conversation is still on its way
+      createThread: vi.fn(), updateThread: vi.fn(), deleteThread: vi.fn(),
+    };
+    const app = defineApp({
+      id: "host", name: "Help", welcome: "How can we help?", starters: [], library: baseLibrary,
+      backend: { storage: { thread }, llm: { send, streamProtocol: { async *parse() {} } } },
+    });
+    async function mount() {
+      const root = createRoot(document.body.appendChild(document.createElement("div")));
+      await act(async () => root.render(<Chat app={app} />));
+      unmount = () => act(() => root.unmount());
+      // The loader answers "ready" with a new channel each time.
+      const port = { onmessage: undefined as ((event: { data: unknown }) => void) | undefined, postMessage: vi.fn() };
+      const data = { type: "oiu:init", version: 1, thread: "t" };
+      await act(async () => void window.dispatchEvent(Object.assign(new Event("message"), { source: parent, origin: window.location.origin, data, ports: [port] })));
+      return (text: string) => act(async () => port.onmessage!({ data: { type: "say", text } }));
+    }
+    const say = await mount();
+    await say("How do I get there?");
+    expect(send).not.toHaveBeenCalled();
+    unmount();
+    await mount();
+    await act(async () => arrive());
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(send.mock.calls.map(([request]) => (request as { messages: { content: string }[] }).messages.map((m) => m.content))).toEqual([["How do I get there?"]]);
+  });
+});
+
 describe("the browser's own store", () => {
   it("says a conversation it does not have is missing", async () => {
     const saved = new Map<string, string>();

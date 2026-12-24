@@ -46,7 +46,14 @@ export function HandledBy({ sender }: { sender: Sender }) {
 
 const NEAR_THE_END = 160;
 
-type Listening = { subscribe: Subscribe; storage?: ThreadStore; /** Told who has the open thread, and null when it is left. */ onHandling: (sender: Sender | null) => void };
+type Listening = {
+  subscribe: Subscribe;
+  storage?: ThreadStore;
+  /** Told who has the open thread, and null when it is left. */
+  onHandling: (sender: Sender | null) => void;
+  /** The thread listened to last, kept above this component. */
+  followed: { current: string | undefined };
+};
 
 /** Puts what arrives into the open thread, after the answer in progress. */
 export function Replies(props: Listening) {
@@ -54,13 +61,16 @@ export function Replies(props: Listening) {
   return threadId ? <Listen key={threadId} threadId={threadId} {...props} /> : null;
 }
 
-function Listen({ threadId, subscribe, storage, onHandling }: Listening & { threadId: string }) {
+function Listen({ threadId, subscribe, storage, onHandling, followed }: Listening & { threadId: string }) {
   const messages = useThread((s) => s.messages);
   const busy = useThread((s) => s.isRunning || s.isLoadingMessages);
   const appendMessages = useThread((s) => s.appendMessages);
   const setMessages = useThread((s) => s.setMessages);
   const [waiting, setWaiting] = useState<Exclude<ReplyEvent, Handling>[]>([]);
   useEffect(() => {
+    // Listened to before: the chat was mounted anew, and what had not been shown went with it.
+    if (followed.current === threadId) setWaiting((list) => [...list, "changed"]);
+    followed.current = threadId;
     const stop = subscribe(threadId, (event) => {
       // Who has the conversation is not part of it, and need not wait for an answer to end.
       if (typeof event === "object" && "handledBy" in event) onHandling(event.handledBy);
@@ -70,7 +80,7 @@ function Listen({ threadId, subscribe, storage, onHandling }: Listening & { thre
       stop();
       onHandling(null);
     };
-  }, [subscribe, threadId, onHandling]);
+  }, [subscribe, threadId, onHandling, followed]);
 
   const now = useRef({ messages, busy });
   useEffect(() => { now.current = { messages, busy }; });

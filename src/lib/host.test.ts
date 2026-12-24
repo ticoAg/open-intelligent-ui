@@ -106,12 +106,12 @@ describe("a chat that mounts twice", () => {
       return asked;
     }
 
-    const disconnect = connectHost(() => {});
+    const disconnect = connectHost();
     const response = hostFetch("/threads/get");
     const lost = connect(false);
     await vi.waitFor(() => expect(lost).toHaveLength(1));
     disconnect?.();
-    connectHost(() => {});
+    connectHost();
     expect(connect(true)).toEqual(lost);
     expect(await (await response).text()).toBe("Bearer a");
   });
@@ -124,7 +124,7 @@ describe("Escape in the chat", () => {
     const page = Object.assign(new EventTarget(), { parent, location: { search: "?embed", origin: "https://chat.example.com" } });
     vi.stubGlobal("window", page);
     const { connectHost } = await import("./host");
-    const disconnect = connectHost(() => {});
+    const disconnect = connectHost();
     const port = { postMessage: vi.fn() };
     page.dispatchEvent(Object.assign(new Event("message"), { source: parent, origin: "https://chat.example.com", data: { type: "oiu:init", version: 1 }, ports: [port] }));
     port.postMessage.mockClear();
@@ -142,5 +142,60 @@ describe("Escape in the chat", () => {
     press("Escape");
     expect(port.postMessage.mock.calls).toEqual([[{ type: "close" }]]);
     disconnect?.();
+  });
+});
+
+describe("what the host says for the user", () => {
+  async function host() {
+    vi.resetModules();
+    const parent = { postMessage: vi.fn() };
+    const page = Object.assign(new EventTarget(), { parent, location: { search: "?embed", origin: "https://chat.example.com" } });
+    vi.stubGlobal("window", page);
+    const chat = await import("./host");
+    /** The loader's answer to "ready", with the port that says things. */
+    function init() {
+      const port = { onmessage: undefined as ((event: { data: unknown }) => void) | undefined, postMessage: vi.fn() };
+      page.dispatchEvent(Object.assign(new Event("message"), { source: parent, origin: "https://chat.example.com", data: { type: "oiu:init", version: 1 }, ports: [port] }));
+      return (text: string) => port.onmessage!({ data: { type: "say", text } });
+    }
+    const sent: string[] = [];
+    let done = () => {};
+    const send = () => chat.sendSaid((text) => { sent.push(text); return new Promise<void>((resolve) => { done = resolve; }); });
+    const finish = async () => { done(); await Promise.resolve(); await Promise.resolve(); };
+    return { ...chat, init, sent, send, finish };
+  }
+
+  it("waits for the components that replace those that heard it, and is sent once", async () => {
+    const { connectHost, init, sent, send, finish } = await host();
+    const first = connectHost()!;
+    init()("How do I get there?");
+    first(); // unmounted before it could send
+    connectHost();
+    send();
+    expect(sent).toEqual([]); // the loader closes the old channel: wait for the new one
+    init();
+    send();
+    send();
+    expect(sent).toEqual(["How do I get there?"]);
+    await finish();
+    send();
+    expect(sent).toEqual(["How do I get there?"]);
+  });
+
+  it("goes one at a time, and a mount that comes in between sends nothing again", async () => {
+    const { connectHost, init, sent, send, finish } = await host();
+    const first = connectHost()!;
+    const say = init();
+    say("one");
+    say("two");
+    send();
+    first();
+    connectHost();
+    init();
+    send();
+    expect(sent).toEqual(["one"]);
+    await finish();
+    send();
+    expect(sent).toEqual(["one", "two"]);
   });
 });
