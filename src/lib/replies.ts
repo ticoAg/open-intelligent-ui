@@ -18,6 +18,10 @@ export type Subscribe = (threadId: string, on: (event: ReplyEvent) => void) => (
 // chat a reply is a message of its own, a user message with this name; on the
 // wire it is an assistant message whose content says who sent it.
 const REPLY = "reply";
+// Two answers can follow each other too, when the backend adds one of its own.
+// Between them goes a user message with this name, which shows nothing and is
+// never sent or saved.
+const NEXT = "next";
 
 export const toReply = (message: IncomingMessage): UserMessage => ({ id: message.id, role: "user", name: REPLY, content: replyContent(message) });
 export const isReply = (message: Message) => message.role === "user" && message.name === REPLY;
@@ -27,18 +31,44 @@ export function readReply(message: Message) {
   return { content, format: attributes.format === "openui" ? "openui" : "text", sender: { name: attributes.sender ?? "", avatar: attributes.avatar } };
 }
 
+export const isBreak = (message: Message) => message.role === "user" && message.name === NEXT;
+
+/** The messages with each answer in a turn of its own. The same array when they already are. */
+export function apart(messages: Message[]): Message[] {
+  let answered = false; // since the last question, by a message with no calls
+  let changed = false;
+  const next = messages.flatMap((message): Message[] => {
+    if (message.role === "tool") return [message];
+    if (message.role !== "assistant") {
+      answered = false;
+      return [message];
+    }
+    const calls = !!message.toolCalls?.length;
+    if (!calls && !message.content) return [message];
+    const follows = answered;
+    answered = !calls; // calls go on to more of the same turn
+    if (!follows) return [message];
+    changed = true;
+    return [{ id: `${message.id}-next`, role: "user", name: NEXT, content: "" }, message];
+  });
+  return changed ? next : messages;
+}
+
 export const outgoing = (messages: Message[]): Message[] =>
-  messages.map((m) => (isReply(m) ? { id: m.id, role: "assistant", content: m.content as string } : m));
+  messages.filter((m) => !isBreak(m)).map((m) => (isReply(m) ? { id: m.id, role: "assistant", content: m.content as string } : m));
 
 export const incoming = (messages: Message[]): Message[] =>
-  messages.map((m) =>
-    m.role === "assistant" && m.content?.startsWith("]]>openui:content?") && parseMessage(m.content).attributes.sender
-      ? { id: m.id, role: "user", name: REPLY, content: m.content }
-      : m,
+  apart(
+    messages.map((m) =>
+      m.role === "assistant" && m.content?.startsWith("]]>openui:content?") && parseMessage(m.content).attributes.sender
+        ? { id: m.id, role: "user", name: REPLY, content: m.content }
+        : m,
+    ),
   );
 
 /** What a message says, without the parts that only this page adds: preview lines and what the user typed or ticked in it. */
 function saying(message: Message): string {
+  if (isBreak(message)) return message.id;
   const calls = message.role === "assistant" ? (message.toolCalls ?? []).map((call) => call.id) : [];
   const { content } = message;
   return JSON.stringify([message.role, typeof content === "string" ? withoutPreviews(parseMessage(content).content).trim() : content ?? "", calls]);

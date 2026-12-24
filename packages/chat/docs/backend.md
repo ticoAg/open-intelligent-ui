@@ -176,6 +176,8 @@ What to store:
 
 None of these additions comes back to you in `messages`, and neither is what a user typed or ticked inside an answer kept.
 
+Two assistant messages in a row both show, one under the other: add one of your own, such as a confirmation after a form, and send [`changed`](#replies-from-people). Write it as OpenUI Lang like any answer, `root = Text("We have your number.")`, or make it a reply from a person, which may be plain text.
+
 ## Shared documents
 
 An app can put one document beside the chat that the user and the model both edit. The app's `document.schema` says what it looks like. Each version has a number, `rev`: `{ "rev": 3, "data": { … } }`.

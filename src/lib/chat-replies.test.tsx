@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { EventType, type Message } from "@openuidev/react-ui";
 import { library } from "@openuidev/intelligent-ui-library";
-import { act } from "react";
+import { defineComponent } from "@openuidev/react-lang";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod/v4";
 import type { ChatBackend } from "./chat-backend";
 import type { ReplyEvent } from "./replies";
 
@@ -24,31 +26,48 @@ describe("replies in the chat", () => {
   const text = () => page.textContent!;
   const until = (what: string) => vi.waitFor(() => act(async () => expect(text()).toContain(what)));
 
-  async function show(address: string) {
+  async function show(address: string, first = "Let me look") {
     window.history.replaceState(null, "", address);
     vi.resetModules(); // host.ts reads the address once
     const { Chat, defineApp } = await import("./chat-app");
+    const { FollowUps } = await import("./follow-ups");
+    const Tick = defineComponent({
+      name: "Tick",
+      props: z.object({}),
+      description: "Keeps what the user did to itself.",
+      component: function Component() {
+        const [done, setDone] = useState(false);
+        return <button onClick={() => setDone(true)}>{done ? "Saved" : "Save"}</button>;
+      },
+    });
     const thread = { listThreads: async () => ({ threads: [{ id: "t", title: "T", createdAt: "2026-01-01" }] }), getMessages, createThread: vi.fn(), updateThread: vi.fn(), deleteThread: vi.fn() };
     const backend = {
       llm: {
         send,
         streamProtocol: {
           async *parse(response: Response) {
-            yield { type: EventType.TEXT_MESSAGE_START, messageId: "m", role: "assistant" };
-            yield { type: EventType.TEXT_MESSAGE_CONTENT, messageId: "m", delta: await response.text() };
+            // Each part between "|" is a message of its own.
+            for (const [i, delta] of (await response.text()).split("|").entries()) {
+              yield { type: EventType.TEXT_MESSAGE_START, messageId: `m${i}`, role: "assistant" };
+              yield { type: EventType.TEXT_MESSAGE_CONTENT, messageId: `m${i}`, delta };
+            }
           },
         },
       },
       storage: { thread },
       subscribe: (_id: string, listen: typeof on) => { on = listen; return stop; },
     } as unknown as ChatBackend;
-    const app = defineApp({ id: "test", name: "Test", welcome: "Hi", library, backend, starters: [], texts: { placeholder: "想问什么" } });
+    const app = defineApp({ id: "test", name: "Test", welcome: "Hi", library: library.extend({ components: { add: [FollowUps, Tick] } }), backend, starters: [], texts: { placeholder: "想问什么" } });
     page = document.body.appendChild(document.createElement("div"));
     const root = createRoot(page);
     await act(async () => root.render(<Chat app={app} />));
     unmount = () => act(() => root.unmount());
-    await until("Let me look");
+    await until(first);
   }
+
+  const button = (name: string) => [...page.querySelectorAll("button")].find((b) => b.textContent === name)!;
+  const card = 'root = Col([Text("Leave your number"), Tick(), FollowUps(["Which number?"])])';
+  const noted: Message = { id: "b", role: "assistant", content: 'root = Col([Text("We have it"), FollowUps(["What next?"])])' };
 
   beforeEach(() => {
     history = [question, answer];
@@ -84,6 +103,54 @@ describe("replies in the chat", () => {
     expect(page.querySelectorAll(".chat-reply")).toHaveLength(1);
     await act(async () => on({ id: "r9", content: "Missed you", sender: mei }));
     expect(page.querySelectorAll(".chat-reply")).toHaveLength(1);
+  });
+
+  it("show both of two answers that a history has in a row", async () => {
+    history = [question, { ...answer, content: card, thought: "Ask for a number." } as Message, noted];
+    await show("/?thread=t", "We have it");
+    expect(text()).toContain("Leave your number");
+    expect(page.querySelector(".chat-trace")!.textContent).toContain("Ask for a number.");
+    expect(page.querySelectorAll(".openui-shell-thread-message-assistant")).toHaveLength(2);
+    expect(page.querySelector(".chat-reply")).toBeNull();
+    expect(page.querySelectorAll(".openui-shell-thread-message-user")).toHaveLength(1);
+    expect([button("Which number?").disabled, button("What next?").disabled]).toEqual([true, false]);
+    await act(async () => button("What next?").click());
+    await until("done");
+    expect(send.mock.calls[0]![0].messages.map((m) => [m.role, m.content])).toEqual([
+      ["user", question.content],
+      ["assistant", card],
+      ["assistant", noted.content],
+      ["user", "What next?"],
+    ]);
+  });
+
+  it("keep an answer and what was done in it when the backend adds another", async () => {
+    history = [question, { ...answer, content: card }];
+    await show("/?thread=t", "Leave your number");
+    await act(async () => button("Save").click());
+    const saved = button("Saved");
+    history = [question, { ...answer, content: card }, noted];
+    await act(async () => on("changed"));
+    await until("We have it");
+    expect(text()).toContain("Leave your number");
+    expect(button("Saved")).toBe(saved); // the same answer, not one drawn anew
+    expect([button("Which number?").disabled, button("What next?").disabled]).toEqual([true, false]);
+    await act(async () => on("changed"));
+    expect(button("Saved")).toBe(saved);
+    expect(page.querySelectorAll(".openui-shell-thread-message-assistant")).toHaveLength(2);
+  });
+
+  it("show both of two messages in one response", async () => {
+    await show("/?thread=t");
+    send.mockResolvedValueOnce(new Response('root = Text("first part")|root = Text("second part")'));
+    const input = page.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Two please");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => page.querySelector<HTMLButtonElement>(".openui-agent-thread-composer__submit-button")!.click());
+    await until("second part");
+    await until("first part");
   });
 
   it("say who has taken over, for as long as they have", async () => {

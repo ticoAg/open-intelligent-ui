@@ -10,13 +10,13 @@ import type { ChatBackend } from "./chat-backend";
 import { FetchContext } from "./chat-context";
 import { DocPane, DocPaneProvider, docSessions, DocToggle, OpenDoc, withDocument, type AppDocument } from "./chat-doc";
 import { chatInterface, withNotes } from "./chat-interface";
-import { HandledBy, Replies, Reply, withReplies } from "./chat-replies";
+import { HandledBy, KeepAnswers, Replies, Reply, withReplies } from "./chat-replies";
 import { localChatStorage, localDocs, SaveMessages } from "./chat-storage";
 import { defaultTexts, TextsContext, type ChatTexts } from "./chat-texts";
 import { webUrl } from "./components/style";
 import { closeInHost, connectHost, hostFetch, hostState, threadInHost } from "./host";
 import { MediaProvider } from "./media";
-import { isReply } from "./replies";
+import { isBreak, isReply } from "./replies";
 import type { Sender } from "./reply-content";
 import { SAVE_DOC } from "./shared-doc";
 import { useUpstreamTexts } from "./upstream-texts";
@@ -78,7 +78,7 @@ export function defineApp<T>({ backend, document, ...app }: AppOptions<T>) {
   const { library } = app;
   const store = backend.storage ?? (typeof window === "undefined" ? undefined : localChatStorage(app.id));
   const save = store?.saveMessages;
-  const storage = save ? { ...store, saveMessages: ((id, messages) => save(id, withNotes(messages))) satisfies typeof save } : store;
+  const storage = save ? { ...store, saveMessages: ((id, messages) => save(id, withNotes(messages).filter((message) => !isBreak(message)))) satisfies typeof save } : store;
   // The view takes the T that this app's own schema checked.
   const doc = document && { document: document as unknown as AppDocument, sessions: docSessions(document, backend.docs ?? localDocs(app.id)) };
   const { llm, components } = chatInterface(doc ? withDocument(backend.llm, doc.sessions) : backend.llm, library, { toolDetails: app.toolDetails });
@@ -244,6 +244,7 @@ export function Chat({ app }: { app: ReturnType<typeof defineApp> }) {
                   <AgentInterface.Composer placeholder={texts.placeholder}>{readOnly ? <span /> : undefined}</AgentInterface.Composer>
                   {thread && <OpenThread id={thread} onOpen={setOpened} />}
                   <ReportThread ready={ready} />
+                  <KeepAnswers />
                   {app.subscribe && <Replies subscribe={app.subscribe} storage={app.storage} onHandling={setHandledBy} />}
                   <AgentInterface.Welcome
                     image={app.image}

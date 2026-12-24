@@ -2,13 +2,13 @@
 
 import { MarkDownRenderer, useThread, useThreadList, type Message, type UserMessage } from "@openuidev/react-ui";
 import type { Library } from "@openuidev/react-lang";
-import { use, useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Program } from "./chat-answer";
 import type { ThreadStore } from "./chat-backend";
 import { TextsContext } from "./chat-texts";
 import { webUrl } from "./components/style";
 import { replyInHost } from "./host";
-import { incoming, mergeHistory, readReply, toReply, type Handling, type ReplyEvent, type Subscribe } from "./replies";
+import { apart, incoming, mergeHistory, readReply, toReply, type Handling, type ReplyEvent, type Subscribe } from "./replies";
 import type { Sender } from "./reply-content";
 import type { DocSession } from "./shared-doc";
 
@@ -96,6 +96,22 @@ function Listen({ threadId, subscribe, storage, onHandling }: Listening & { thre
       if (next.length !== shown.length || next.some((m, i) => m !== shown[i])) setMessages(next);
     }, (err) => console.error("Could not load the conversation again:", err));
   }, [busy, waiting, messages, appendMessages, setMessages, storage, threadId]);
+  return null;
+}
+
+/**
+ * Keeps each answer in sight when another follows it, as two messages in one
+ * response do. A loaded history comes apart already; this is for the rest.
+ */
+export function KeepAnswers() {
+  const messages = useThread((s) => s.messages);
+  const busy = useThread((s) => s.isRunning || s.isLoadingMessages);
+  const setMessages = useThread((s) => s.setMessages);
+  useLayoutEffect(() => {
+    if (busy) return;
+    const next = apart(messages);
+    if (next !== messages) setMessages(next);
+  }, [busy, messages, setMessages]);
   return null;
 }
 

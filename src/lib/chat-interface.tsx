@@ -9,7 +9,7 @@ import { memo, use, useEffect, useRef, useState, useSyncExternalStore } from "re
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
 import { TextsContext } from "./chat-texts";
 import { sentInHost } from "./host";
-import { isReply, outgoing } from "./replies";
+import { isBreak, isReply, outgoing } from "./replies";
 import { createReasoning, noReasoning, traceSteps, type ToolNote, type TraceStep } from "./trace";
 
 // The SDK sends the same user message object it renders. Keep the reasoning
@@ -89,7 +89,7 @@ function QuestionWithTrace({ message, toolDetails }: { message: UserMessage; too
   const open = chosen ?? running;
   return (
     <>
-      <GenUIUserMessage message={message} />
+      {!isBreak(message) && <GenUIUserMessage message={message} />}
       {steps.length > 0 && (
         <details className="chat-trace" open={open} data-working={working || undefined} lang={/\p{Script=Han}/u.test(texts.thought) ? "zh-CN" : undefined}>
           <summary
@@ -169,7 +169,7 @@ export function chatInterface(backend: ChatLLM, library: PreviewLibrary, { toolD
         if (question && !response?.ok) refused.add(question);
       }
       if (response.ok && question?.role === "user") {
-        const first = params.messages.filter((m) => m.role === "user" && !isReply(m) && !refused.has(m)).length === 1;
+        const first = params.messages.filter((m) => m.role === "user" && !isReply(m) && !isBreak(m) && !refused.has(m)).length === 1;
         sentInHost({ threadId: params.threadId, first });
         const store = reasoningFor(question);
         store.reset(); // a question can be sent again
