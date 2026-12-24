@@ -131,6 +131,16 @@ next = FollowUps(["Which station?", "How early should I book?"])`],
 
 The root component comes along. A name that is not in the library throws, and so does a component left with nothing to hold, such as `Svg` without its shapes. Components that take an action keep the library's actions.
 
+The components are a large part of what a page downloads first: about 440 KB compressed with all of them. Give the build the same list and it leaves the others out, to about 285 KB with the six above:
+
+```ts
+// vite.config.ts
+import { components } from "./src/components"; // the names that pickComponents gets too
+export default defineConfig({ plugins: [react(), chat({ components })] });
+```
+
+Code highlighting, formulas and the icon set load when an answer first has one, with or without the list. An import from `@openuidev/react-ui` in the app's own code brings that package's single file along, with everything in it. Import by path instead, such as `@openuidev/react-ui/Button`, which is also the copy that the built chat uses.
+
 ### Photos and maps
 
 `@ticoag/open-intelligent-ui/media` has the same exports with photos and a street map added. Import `media.css` as well, and tell the backend where to find photos and routes:
