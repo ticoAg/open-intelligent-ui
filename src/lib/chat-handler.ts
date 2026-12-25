@@ -1,4 +1,5 @@
 import { hasAllowedOrigin } from "@/lib/same-origin";
+import { eventStream } from "./event-stream";
 import { createDocTool, docIn, withDoc } from "./agent/doc-tool";
 import { runAgent, type AgentTool } from "./agent/run";
 import { createWebTools, webInstructions, webSearchEnabled } from "./agent/web-tools";
@@ -43,7 +44,7 @@ const direct = process.env.LLM_BASE_URL
 
 const MAX_ITEMS = 60;
 const MAX_BODY_BYTES = 1_000_000;
-const MAX_OUTPUT_TOKENS = 16_000;
+const MAX_OUTPUT_TOKENS = 32_000; // the reasoning counts too
 
 // The browser sends the whole conversation each turn. Keep only user and
 // assistant text: earlier tool calls already ran on the backend, and
@@ -236,35 +237,7 @@ export function createChatHandler(librarySpec: LibrarySpec, promptOptions: Promp
       return Response.json({ error: { message: `${backend.name}: ${e.message ?? "upstream error"}` } }, { status: e.status ?? 502 });
     }
 
-    // Relay the Responses events as SSE; the client parses them with openAIResponsesAdapter().
-    const encoder = new TextEncoder();
-    const body = new ReadableStream<Uint8Array>({
-      async start(controller) {
-        try {
-          for await (const event of events) {
-            // response.created, .in_progress and .completed each repeat the whole system prompt
-            // (about 58 KB) and the account's safety_identifier; the page needs neither.
-            const response = (event as { response?: Record<string, unknown> }).response;
-            if (response) {
-              delete response.instructions;
-              delete response.safety_identifier;
-            }
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-            // The browser adapter ignores response.incomplete (the output cap was hit), so say so.
-            if ((event as { type?: string }).type === "response.incomplete") {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", message: "The answer was cut off. Try a shorter request." })}\n\n`));
-            }
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", message })}\n\n`));
-        } finally {
-          controller.close();
-        }
-      },
-    });
-
-    return new Response(body, {
+    return new Response(eventStream(events), {
       headers: {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache, no-transform",

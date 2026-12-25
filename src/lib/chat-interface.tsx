@@ -8,7 +8,7 @@ import { memo, use, useEffect, useRef, useState, useSyncExternalStore } from "re
 import { withoutPreviews, withPreviews, type PreviewLibrary } from "./answer-preview";
 import { TextsContext } from "./chat-texts";
 import { outgoing } from "./replies";
-import { createReasoning, noReasoning, traceSteps } from "./trace";
+import { boldParts, createReasoning, noReasoning, traceSteps } from "./trace";
 
 // The SDK sends the same user message object it renders. Keep the reasoning
 // outside the serialized message and release it when the turn goes away.
@@ -38,7 +38,7 @@ const Thought = memo(function Thought({ text, live, open }: { text: string; live
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12;
         }}
       >
-        {text}
+        {boldParts(text).map((part, i) => (i % 2 ? part && <strong key={i}>{part}</strong> : part))}
       </summary>
     </details>
   );

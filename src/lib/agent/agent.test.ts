@@ -76,6 +76,15 @@ describe("agent", () => {
     await expect(run([loop], [echo])).rejects.toThrow(/empty answer/); // calls although it may not
   });
 
+  it("says when the output limit cut the answer off", async () => {
+    async function* cut() {
+      yield { choices: [{ delta: { content: "root = Te" }, finish_reason: "length" }] } as unknown as ChatCompletionChunk;
+    }
+    const events: { type: string }[] = [];
+    for await (const event of runAgent(cut())) events.push(event as { type: string });
+    expect(events.at(-1)!.type).toBe("response.incomplete");
+  });
+
   it("stops when the user stops the answer", async () => {
     const stop = new AbortController();
     const slow: AgentTool = { ...echo, run: async () => { stop.abort(); throw new Error("aborted"); } };

@@ -122,6 +122,9 @@
   overflow: hidden;
 }
 
+/* In line with the answers, which have no avatar beside them. */
+.openui-agent-thread-error { padding: 0 !important; }
+
 /* The trace already shows that work is going on. */
 .openui-agent-thread-messages:has(.chat-trace[data-working]) .openui-agent-thread-message-loading {
   display: none;

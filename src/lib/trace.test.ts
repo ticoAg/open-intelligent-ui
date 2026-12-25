@@ -1,6 +1,6 @@
 import type { Message } from "@openuidev/react-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createReasoning, noReasoning, traceSteps } from "./trace";
+import { boldParts, createReasoning, noReasoning, traceSteps } from "./trace";
 
 beforeEach(() => vi.stubGlobal("requestAnimationFrame", () => 1));
 
@@ -45,4 +45,13 @@ describe("trace of a turn", () => {
     store.reset();
     expect(show([], store.read(), true)).toEqual([]);
   });
+});
+
+it("cuts the reasoning at its bold parts, also while they are written", () => {
+  expect(boldParts("**Plan.** Compare")).toEqual(["", "Plan.", " Compare"]);
+  expect(boldParts("a **Pla")).toEqual(["a ", "Pla", ""]);
+  expect(boldParts("a **Plan*")).toEqual(["a ", "Plan", ""]);
+  expect(boldParts("a **").join("")).toBe("a ");
+  expect(boldParts("2**3 and\n**kwargs, x")[0]).toBe("2**3 and\n");
+  expect(boldParts("2 * 3 * 4")).toEqual(["2 * 3 * 4"]);
 });

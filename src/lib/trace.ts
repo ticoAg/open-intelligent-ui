@@ -61,3 +61,6 @@ export function traceSteps(messages: Message[], { before, current }: Reasoning, 
   thought("current", current, running);
   return steps;
 }
+
+/** The text cut at its **bold** parts, which have the odd places. Marks that are still being written don't show. */
+export const boldParts = (text: string): (string | undefined)[] => text.split(/\*\*(?=[^\s*])([^\n]*?[^\s*])(?:\*\*|\*?$)|\*{1,2}$/);
