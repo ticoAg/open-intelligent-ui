@@ -46,6 +46,12 @@ export function HandledBy({ sender }: { sender: Sender }) {
 
 const NEAR_THE_END = 160;
 
+/** Whether the user is reading the end of the conversation, not counting `added` pixels that just appeared there. */
+function atTheEnd(added = 0) {
+  const area = document.querySelector(".openui-agent-thread-scroll-area");
+  return !!area && area.scrollHeight - area.scrollTop - area.clientHeight - added < NEAR_THE_END;
+}
+
 type Listening = {
   subscribe: Subscribe;
   storage?: ThreadStore;
@@ -82,6 +88,19 @@ function Listen({ threadId, subscribe, storage, onHandling, followed }: Listenin
     };
   }, [subscribe, threadId, onHandling, followed]);
 
+  // Not animated and not in an animation frame: neither happens in a tab in the background, and a second
+  // reply during the animation would find the user away from the end.
+  const arrived = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const reply = arrived.current && document.querySelector(`[data-reply="${CSS.escape(arrived.current)}"]`);
+    if (!reply) return;
+    arrived.current = null;
+    reply.scrollIntoView({ block: "nearest" });
+    for (const image of reply.querySelectorAll("img")) {
+      if (!image.complete) image.addEventListener("load", () => atTheEnd(image.offsetHeight) && reply.scrollIntoView({ block: "nearest" }), { once: true });
+    }
+  }, [messages]);
+
   const now = useRef({ messages, busy });
   useEffect(() => { now.current = { messages, busy }; });
 
@@ -91,11 +110,10 @@ function Listen({ threadId, subscribe, storage, onHandling, followed }: Listenin
     const known = new Set(messages.map((m) => m.id));
     const replies = waiting.filter((event) => event !== "changed").filter(({ id }) => !known.has(id) && known.add(id));
     if (replies.length) {
-      const area = document.querySelector(".openui-agent-thread-scroll-area");
-      const follows = area && area.scrollHeight - area.scrollTop - area.clientHeight < NEAR_THE_END;
+      const follows = atTheEnd();
       appendMessages(...replies.map(toReply));
       for (const { id } of replies) replyInHost({ threadId, id });
-      if (follows) requestAnimationFrame(() => area.querySelector(`[data-reply="${CSS.escape(replies.at(-1)!.id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+      if (follows) arrived.current = replies.at(-1)!.id;
     }
     // Threads kept in this browser have nothing newer elsewhere.
     if (!waiting.includes("changed") || !storage || storage.saveMessages) return;

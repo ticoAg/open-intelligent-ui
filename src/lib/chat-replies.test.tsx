@@ -93,6 +93,27 @@ describe("replies in the chat", () => {
     expect(stop).toHaveBeenCalled();
   });
 
+  it("come into view at once, one after the other and in a tab in the background", async () => {
+    await show("/?thread=t");
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    const seen: (string | undefined)[] = [];
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) { if (this.dataset.reply) seen.push(this.dataset.reply); });
+    await act(async () => on({ id: "r1", content: "One", sender: mei }));
+    await act(async () => on({ id: "r2", content: "![map](https://example.com/map.png)", sender: mei }));
+    expect(seen).toEqual(["r1", "r2"]);
+    const image = page.querySelector<HTMLImageElement>('[data-reply="r2"] img[src$="map.png"]')!;
+    image.dispatchEvent(new Event("load"));
+    if (!image.complete) expect(seen).toEqual(["r1", "r2", "r2"]);
+
+    const area = page.querySelector(".openui-agent-thread-scroll-area")!;
+    Object.defineProperty(area, "scrollHeight", { value: 2000, configurable: true }); // reading further up
+    seen.length = 0;
+    await act(async () => on({ id: "r3", content: "Three", sender: mei }));
+    expect(text()).toContain("Three");
+    expect(seen).toEqual([]);
+    scroll.mockRestore();
+  });
+
   it("load the history again when something may be missing", async () => {
     await show("/?thread=t");
     history = [question, answer, { id: "r9", role: "assistant", content: ']]>openui:content?sender=Mei&format=text\nMissed you' }];
