@@ -114,6 +114,26 @@ describe("replies in the chat", () => {
     scroll.mockRestore();
   });
 
+  it("are in view when a conversation that ends with them is opened, or catches up", async () => {
+    const seen: (string | undefined)[] = [];
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) { if (this.dataset.reply) seen.push(this.dataset.reply); });
+    const said = (id: string): Message => ({ id, role: "assistant", content: `]]>openui:content?sender=Mei&format=text\nReply ${id}` });
+    history = [question, answer, said("r1"), said("r2")];
+    await show("/?thread=t", "Reply r2");
+    await vi.waitFor(() => expect(seen).toEqual(["r2"]));
+    history = [...history, said("r3")];
+    await act(async () => on("changed"));
+    await until("Reply r3");
+    expect(seen).toEqual(["r2", "r3"]);
+    unmount();
+    history = [question, said("r1"), answer];
+    seen.length = 0;
+    await show("/?thread=t");
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(seen).toEqual([]);
+    scroll.mockRestore();
+  });
+
   it("load the history again when something may be missing", async () => {
     await show("/?thread=t");
     history = [question, answer, { id: "r9", role: "assistant", content: ']]>openui:content?sender=Mei&format=text\nMissed you' }];

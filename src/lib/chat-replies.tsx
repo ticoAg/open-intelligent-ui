@@ -52,6 +52,16 @@ function atTheEnd(added = 0) {
   return !!area && area.scrollHeight - area.scrollTop - area.clientHeight - added < NEAR_THE_END;
 }
 
+/** Brings a reply into view, and again once its pictures have their height. */
+function bringIntoView(id: string | undefined) {
+  const reply = id && document.querySelector(`[data-reply="${CSS.escape(id)}"]`);
+  if (!reply) return;
+  reply.scrollIntoView({ block: "nearest" });
+  for (const image of reply.querySelectorAll("img")) {
+    if (!image.complete) image.addEventListener("load", () => atTheEnd(image.offsetHeight) && reply.scrollIntoView({ block: "nearest" }), { once: true });
+  }
+}
+
 type Listening = {
   subscribe: Subscribe;
   storage?: ThreadStore;
@@ -69,7 +79,8 @@ export function Replies(props: Listening) {
 
 function Listen({ threadId, subscribe, storage, onHandling, followed }: Listening & { threadId: string }) {
   const messages = useThread((s) => s.messages);
-  const busy = useThread((s) => s.isRunning || s.isLoadingMessages);
+  const loading = useThread((s) => s.isLoadingMessages);
+  const busy = useThread((s) => s.isRunning) || loading;
   const appendMessages = useThread((s) => s.appendMessages);
   const setMessages = useThread((s) => s.setMessages);
   const [waiting, setWaiting] = useState<Exclude<ReplyEvent, Handling>[]>([]);
@@ -90,16 +101,22 @@ function Listen({ threadId, subscribe, storage, onHandling, followed }: Listenin
 
   // Not animated and not in an animation frame: neither happens in a tab in the background, and a second
   // reply during the animation would find the user away from the end.
-  const arrived = useRef<string | null>(null);
+  const arrived = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    const reply = arrived.current && document.querySelector(`[data-reply="${CSS.escape(arrived.current)}"]`);
-    if (!reply) return;
-    arrived.current = null;
-    reply.scrollIntoView({ block: "nearest" });
-    for (const image of reply.querySelectorAll("img")) {
-      if (!image.complete) image.addEventListener("load", () => atTheEnd(image.offsetHeight) && reply.scrollIntoView({ block: "nearest" }), { once: true });
-    }
+    bringIntoView(arrived.current);
+    arrived.current = undefined;
   }, [messages]);
+
+  // A loaded conversation is scrolled to the user's last message, which leaves replies after it out of view.
+  const last = messages.at(-1)?.id;
+  const loaded = !loading && !!last;
+  const latest = useRef(last);
+  useEffect(() => { latest.current = last; });
+  useEffect(() => {
+    if (!loaded) return;
+    const timer = setTimeout(() => bringIntoView(latest.current)); // after that scroll has started
+    return () => clearTimeout(timer);
+  }, [loaded]);
 
   const now = useRef({ messages, busy });
   useEffect(() => { now.current = { messages, busy }; });
@@ -121,7 +138,9 @@ function Listen({ threadId, subscribe, storage, onHandling, followed }: Listenin
       const { messages: shown, busy: started } = now.current;
       if (started) return setWaiting((list) => ["changed", ...list]); // the user went on meanwhile: after that answer
       const next = mergeHistory(shown, loaded);
-      if (next.length !== shown.length || next.some((m, i) => m !== shown[i])) setMessages(next);
+      if (next.length === shown.length && next.every((m, i) => m === shown[i])) return;
+      if (atTheEnd() && next.at(-1)!.id !== shown.at(-1)?.id) arrived.current = next.at(-1)!.id;
+      setMessages(next);
     }, (err) => console.error("Could not load the conversation again:", err));
   }, [busy, waiting, messages, appendMessages, setMessages, storage, threadId]);
   return null;
