@@ -1,8 +1,10 @@
 /* Mermaid and HtmlView, which draw while the model writes. */
 .iui-mermaid, .iui-html { position: relative; box-sizing: border-box; width: 100%; min-width: 0; border-radius: var(--iui-radius-lg); }
-.iui-mermaid { min-height: 80px; overflow-x: auto; }
+.iui-mermaid { overflow-x: auto; }
+.iui-mermaid.iui-live-wait { min-height: 80px; }
 .iui-mermaid svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .iui-mermaid pre { margin: 0; padding: 12px; border-radius: inherit; background: var(--iui-surface); font: 13px/1.5 var(--iui-mono); overflow-x: auto; }
+.iui-prose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .iui-html { overflow: hidden; border: 1px solid var(--iui-border); }
 .iui-html iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
 

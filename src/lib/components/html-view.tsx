@@ -6,11 +6,15 @@ import { z } from "zod/v4";
 import { frameDocument, nextWrite, type FromFrame } from "./html-frame";
 import { useColorScheme } from "./scheme";
 import { cx } from "./style";
+import { useSettled } from "./use-settled";
 
 const MIN_HEIGHT = 80;
 const MAX_HEIGHT = 2400;
 const START_HEIGHT = 360; // while the page is written, so that 100vh in it means something
 const BORDER = 2;
+/** A page that ends like this and gets no more text for this long is finished, though the answer goes on. */
+const PAGE_END = /<\/(?:script|html)>\s*$/i;
+const SETTLED_MS = 800;
 const clamp = (height: number) => Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, height));
 
 function HtmlFrame({ html, height, title, streaming }: { html: string; height?: unknown; title?: string; streaming: boolean }) {
@@ -25,6 +29,9 @@ function HtmlFrame({ html, height, title, streaming }: { html: string; height?: 
   const page = useMemo(() => frameDocument(scheme), [scheme]);
   // A backslash at the end may be the first half of an escape, such as \n.
   const text = streaming ? html.replace(/\\$/, "") : html;
+
+  const settled = useSettled(text, SETTLED_MS);
+  const done = !streaming || (settled && PAGE_END.test(text));
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -42,7 +49,7 @@ function HtmlFrame({ html, height, title, streaming }: { html: string; height?: 
 
   useEffect(() => {
     if (!written.current) return;
-    const next = { text, done: !streaming };
+    const next = { text, done };
     const message = nextWrite(written.current, next);
     if (!message) return;
     if (message === "restart") {
@@ -52,7 +59,7 @@ function HtmlFrame({ html, height, title, streaming }: { html: string; height?: 
     }
     frame.current?.contentWindow?.postMessage(message, "*"); // a sandboxed frame has no origin to name
     written.current = next;
-  }, [text, streaming, ready]);
+  }, [text, done, ready]);
 
   const fixed = typeof height === "number" && height > 0 ? clamp(height) : null;
   const fitted = content > 0 ? clamp(content + BORDER) : START_HEIGHT;

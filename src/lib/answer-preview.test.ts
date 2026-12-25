@@ -3,7 +3,7 @@ import { EventType, type StreamProtocolAdapter } from "@openuidev/react-ui";
 import { describe, expect, it } from "vitest";
 import { toolPrograms } from "@/app/gallery/tool-programs";
 import spec from "@/generated/spec.json";
-import { createPreview, withoutPreviews, withPreviews } from "./answer-preview";
+import { createPreview, proseOf, withoutPreviews, withPreviews } from "./answer-preview";
 
 const library = { root: spec.root, components: spec.components };
 const parser = createParser(spec.schema as unknown as LibraryJSONSchema);
@@ -80,6 +80,20 @@ describe("answer preview", () => {
     for (const source of ['root = Markdown("Hi")', 'main = Col([])\nroot = main']) {
       for (const size of [1, 1000]) expect(roots(stream(source, size)).at(-1)).toBe(source.split("\n").at(-1));
     }
+  });
+
+  it("lets a Markdown answer show while it streams, and gives its text back unchanged", () => {
+    const text = "## Lisbon\n\nStart in Alfama, the old quarter, and take tram 28 up the hill to the castle.\n\nx = 1 is not a program.\n";
+    for (const size of [1, 4, 1000]) {
+      const out = stream(text, size);
+      expect(roots(out)).toEqual(size === 1000 ? [] : ["root = Col([]) // preview"]); // nothing to stream when it comes at once
+      expect(out.indexOf("root =")).toBeLessThan(80);
+      expect(proseOf(out)).toBe(text);
+      expect(withoutPreviews(out)).toBe(text);
+    }
+    const both = `${text}\na = Text("A")\nroot = Col([a])`;
+    expect(withoutPreviews(stream(both, 4))).toBe(both);
+    expect(proseOf(stream(both, 4))).toBeNull();
   });
 
   it("keeps the preview when the answer ends without a root", () => {

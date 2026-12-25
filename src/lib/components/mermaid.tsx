@@ -5,32 +5,26 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod/v4";
 import { useColorScheme } from "./scheme";
 import { cx } from "./style";
+import { useSettled } from "./use-settled";
 
 /** No new text for this long, though the answer goes on: the diagram is finished. */
 const SETTLED_MS = 400;
 
+/** A wide drawing scrolls sideways instead of shrinking below this. */
+const MIN_SCALE = 0.6;
+
 /** The source without a Markdown fence around it. */
 const unfenced = (code: string) => code.replace(/^\s*```\w*[^\S\n]*\n?/, "").replace(/\n?```\s*$/, "");
 
-/** True once `text` has stopped changing. */
-function useSettled(text: string) {
-  const [settled, setSettled] = useState<string | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(text), SETTLED_MS);
-    return () => clearTimeout(timer);
-  }, [text]);
-  return settled === text;
-}
-
 /** Redraws with every finished line. A step that cannot be drawn leaves the drawing before it. */
-function Diagram({ code, title, streaming }: { code: string; title?: string; streaming: boolean }) {
+export function Diagram({ code, title, streaming }: { code: string; title?: string; streaming: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const scheme = useColorScheme(box);
   const source = unfenced(code);
-  const settled = useSettled(source);
+  const settled = useSettled(source, SETTLED_MS);
   // Half a line may be valid and still wrong: "A --> Pay" on its way to "A --> Payment".
   const text = streaming && !settled ? source.slice(0, source.lastIndexOf("\n") + 1) : source;
-  const [svg, setSvg] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState<{ svg: string; width: number } | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -40,7 +34,7 @@ function Diagram({ code, title, streaming }: { code: string; title?: string; str
       .catch(() => null)
       .then((drawing) => {
         if (!active) return;
-        if (drawing) setSvg(drawing);
+        if (drawing) setDrawn(drawing);
         setFailed(!drawing);
       });
     return () => { active = false; };
@@ -48,8 +42,8 @@ function Diagram({ code, title, streaming }: { code: string; title?: string; str
 
   const unreadable = failed && !streaming;
   return (
-    <div ref={box} className={cx("iui-mermaid", !svg && !unreadable && "iui-live-wait")} aria-busy={streaming || undefined}>
-      {unreadable ? <pre>{source}</pre> : svg && <div role="img" aria-label={title || "Diagram"} dangerouslySetInnerHTML={{ __html: svg }} />}
+    <div ref={box} className={cx("iui-mermaid", !drawn && !unreadable && "iui-live-wait")} aria-busy={streaming || undefined}>
+      {unreadable ? <pre>{source}</pre> : drawn && <div role="img" aria-label={title || "Diagram"} style={{ minWidth: drawn.width * MIN_SCALE }} dangerouslySetInnerHTML={{ __html: drawn.svg }} />}
     </div>
   );
 }

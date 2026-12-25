@@ -8,17 +8,17 @@ const er = ["erDiagram", "  USER ||--o{ ORDER : places", "  ORDER {", "    int i
 
 describe("draw", () => {
   it.each([["flowchart", flow], ["sequence", sequence], ["state", state], ["er", er]] as const)("%s: draws after every line, blocks still open", async (_, lines) => {
-    for (let n = 1; n <= lines.length; n++) expect(await draw(lines.slice(0, n).join("\n") + "\n", "neutral"), `${n} lines`).toMatch(/^<svg/);
+    for (let n = 1; n <= lines.length; n++) expect(await draw(lines.slice(0, n).join("\n") + "\n", "neutral"), `${n} lines`).toMatchObject({ svg: expect.stringMatching(/^<svg/) });
   });
 
   it("grows with the text and says when it cannot be read", async () => {
-    expect(await draw("flowchart TD\n  A[Cart] --> B{Signed in?}\n", "neutral")).toContain("Signed in?");
+    expect((await draw("flowchart TD\n  A[Cart] --> B{Signed in?}\n", "neutral"))!.svg).toContain("Signed in?");
     expect(await draw("flowchart TD\n  A[Cart", "neutral")).toBeNull();
     expect(await draw("", "neutral")).toBeNull();
   });
 
   it("keeps scripts and other sites out of the drawing", async () => {
-    const page = await draw('%%{init: {"securityLevel": "loose", "themeCSS": "*{background:url(https://evil.test/x)}"}}%%\nflowchart TD\n  A["<img src=x onerror=alert(1)><script>alert(1)</script>"] --> B\n  click B "javascript:alert(1)"', "neutral");
+    const page = (await draw('%%{init: {"securityLevel": "loose", "themeCSS": "*{background:url(https://evil.test/x)}"}}%%\nflowchart TD\n  A["<img src=x onerror=alert(1)><script>alert(1)</script>"] --> B\n  click B "javascript:alert(1)"', "neutral"))!.svg;
     expect(page).toMatch(/^<svg/);
     expect(page).not.toMatch(/<img|<script|javascript:|url\(https?:/);
   });

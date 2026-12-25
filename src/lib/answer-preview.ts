@@ -14,6 +14,20 @@ const UNDECIDED = new RegExp(String.raw`^\s*(?:\$|/|\x60{1,2}|${NAME}\s*(?:=\s*\
 // Long texts that draw themselves while they arrive: shown from their first character on.
 const LIVE = new RegExp(String.raw`^\s*(${NAME})\s*=\s*(?:Markdown|Mermaid|HtmlView)\(`);
 
+// The chat holds back an answer without a root. A model that answers in Markdown gets
+// an empty one, put in where its text is long enough not to be the line before a program.
+const PROSE_MARK = /\nroot = \w+\(\[\]\) \/\/ preview\n/;
+const PROSE_LENGTH = 60;
+
+/** The text of an answer that is Markdown instead of a program, else null. */
+export function proseOf(content: string): string | null {
+  const text = content.replace(PROSE_MARK, "");
+  if (/^\s*root\s*=/m.test(text)) return null;
+  // Fences, comments and headings open programs and texts alike: the line after them tells.
+  const first = text.split("\n").find((line) => line.trim() && !/^\s*(?:```|\/\/|#(?!#))/.test(line));
+  return first === undefined || /^\s*(?:\$\w*$|\$?[A-Za-z_]\w*\s*=(?!=))/.test(first) ? null : text;
+}
+
 type Definition = { component: boolean; uses: Set<string>; reads: Set<string> };
 export type PreviewLibrary = { root?: string; components: Record<string, unknown> };
 
@@ -25,6 +39,7 @@ export function createPreview({ root = "Col", components }: PreviewLibrary) {
   let skipping = false; // in a line that is not code
   let shown = "";
   let done = false;
+  let opening: string | null = ""; // the answer so far, until it is a program or a text
 
   function define(source: string) {
     try {
@@ -97,6 +112,13 @@ export function createPreview({ root = "Col", components }: PreviewLibrary) {
     push(delta: string): string {
       let out = "";
       for (const piece of delta.split(/(?<=\n)/)) out += done ? piece : accept(piece);
+      if (opening !== null) {
+        opening = statement ? null : opening + out;
+        if (opening && opening.length >= PROSE_LENGTH && proseOf(opening) !== null) {
+          opening = null;
+          out += `\nroot = ${root}([])${MARK}\n`;
+        }
+      }
       return out;
     },
     /** What is still held back, plus a last preview root if the model wrote none. */
@@ -114,7 +136,9 @@ export function createPreview({ root = "Col", components }: PreviewLibrary) {
 /** The answer as the model wrote it, for storage and follow-up requests. */
 export function withoutPreviews(content: string): string {
   if (!content.includes(MARK)) return content;
-  const answer = content.replace(PREVIEW_LINE, "");
+  const prose = proseOf(content);
+  if (prose !== null) return prose;
+  const answer = content.replace(PROSE_MARK, "").replace(PREVIEW_LINE, "");
   // Cut off before the model's own root: the preview is all there is to show.
   return /^\s*root\s*=/m.test(answer) ? answer : content;
 }

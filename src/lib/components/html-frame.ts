@@ -27,14 +27,27 @@ const WRITER = `addEventListener("message", function (e) {
   document.write(e.data.text);
   if (e.data.done) document.close();
 });
-new ResizeObserver(function () {
-  parent.postMessage({ type: "iui-html-height", height: Math.ceil(document.documentElement.getBoundingClientRect().height) }, "*");
-}).observe(document.documentElement);
+(function () {
+  var sent = 0, extra = 0, ties = 0, width = innerWidth;
+  function height() { return Math.ceil(document.documentElement.getBoundingClientRect().height) - extra; }
+  // Content taller than 100vh by a fixed amount grows each time the frame grows to fit it. Leave that amount to scroll.
+  addEventListener("resize", function () {
+    var more = height() - sent;
+    ties = innerWidth === width && more > 1 ? ties + 1 : 0;
+    width = innerWidth;
+    if (ties > 1) { extra += more; ties = 0; }
+  });
+  new ResizeObserver(function () {
+    if (height() === sent) return;
+    sent = height();
+    parent.postMessage({ type: "iui-html-height", height: sent }, "*");
+  }).observe(document.documentElement);
+})();
 parent.postMessage({ type: "iui-html-ready" }, "*");`;
 
 /** For srcdoc: a page that opens itself for writing and says when it has. */
 export function frameDocument(scheme: "light" | "dark"): string {
-  const head = `${META}<meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:${scheme}}html,body{margin:0}body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}</style><script>${WRITER}</script>`;
+  const head = `${META}<meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:${scheme}}html,body{margin:0}body{box-sizing:border-box;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}</style><script>${WRITER}</script>`;
   // document.open does nothing while the first page is still loading.
   return `${META}<script>addEventListener("load", function () { setTimeout(function () { document.open(); document.write(${JSON.stringify(head).replaceAll("<", "\\u003c")}); }); });</script>`;
 }
