@@ -20,6 +20,7 @@ describe("replies in the chat", () => {
   let unmount = () => {};
   let on = (_event: ReplyEvent) => {};
   let history: Message[];
+  const resizes = new Set<() => void>();
   const getMessages = vi.fn(async () => history);
   const stop = vi.fn();
   const send = vi.fn(async (_: { messages: Message[] }) => new Response("root = Text(\"done\")"));
@@ -71,7 +72,13 @@ describe("replies in the chat", () => {
 
   beforeEach(() => {
     history = [question, answer];
-    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private run: () => void) {}
+      observe(el: Element) { if (el.matches(".openui-agent-thread-scroll-area")) resizes.add(this.run); }
+      unobserve() {}
+      disconnect() { resizes.delete(this.run); }
+    });
+    resizes.clear();
   });
   afterEach(() => { unmount(); vi.clearAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
@@ -110,9 +117,13 @@ describe("replies in the chat", () => {
     expect(seen).toEqual(["r1", "r2", "r2"]);
     await act(async () => on({ id: "r3", content: "Three", sender: mei }));
     expect(seen).toEqual(["r1", "r2", "r2", "r3"]);
+    for (const resized of resizes) resized(); // the panel is opened again
+    expect(seen.at(-1)).toBe("r3");
+    expect(seen.length).toBeGreaterThan(4);
 
     area.scrollTop = 100; // the user goes back to read
     seen.length = 0;
+    for (const resized of resizes) resized();
     image.dispatchEvent(new Event("load"));
     await act(async () => on({ id: "r4", content: "Four", sender: mei }));
     expect(text()).toContain("Four");

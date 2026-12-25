@@ -124,8 +124,15 @@ function Listen({ threadId, subscribe, storage, onHandling, followed }: Listenin
   useEffect(() => {
     if (!loaded) return;
     const timer = setTimeout(() => show(latest.current)); // after that scroll has started
-    return () => clearTimeout(timer);
-  }, [loaded, show]);
+    // Nothing scrolls in a closed panel, and a phone's keyboard takes the end out of view.
+    const resized = new ResizeObserver(() => { if (stayed()) show(latest.current); });
+    const area = scrollArea();
+    if (area) resized.observe(area);
+    return () => {
+      clearTimeout(timer);
+      resized.disconnect();
+    };
+  }, [loaded, show, stayed]);
 
   const now = useRef({ messages, busy });
   useEffect(() => { now.current = { messages, busy }; });
