@@ -225,6 +225,14 @@ m3 = MapMarker("Palace of Fine Arts", 37.8029, -122.4484, "Landmarks", "🏛️"
 m4 = MapMarker("Golden Gate Bridge", 37.8199, -122.4783, "Views", "🌉")`,
   },
   {
+    id: "mermaid",
+    title: "Mermaid diagrams",
+    note: "Mermaid source, drawn again with each finished line while the answer streams.",
+    code: `root = Card([Title("How an order is paid", "md"), flow, talk])
+flow = Mermaid("flowchart TD\\n  A[Cart] --> B{Signed in?}\\n  B -->|no| C[Sign in]\\n  C --> D\\n  B -->|yes| D[\\"Pay (card)\\"]\\n  subgraph W [Warehouse]\\n    E[Pack] --> F[Ship]\\n  end\\n  D --> E", "Order flow")
+talk = Mermaid("sequenceDiagram\\n  participant S as Shop\\n  participant B as Bank\\n  S->>B: Charge the card\\n  alt approved\\n    B-->>S: Receipt\\n  else refused\\n    B-->>S: Reason\\n  end", "Payment messages")`,
+  },
+  {
     id: "html",
     title: "HtmlView game",
     note: "A sandboxed canvas game (allow-scripts, opaque origin, strict CSP) that sizes itself to its content.",

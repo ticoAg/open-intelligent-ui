@@ -71,7 +71,7 @@ import { defineComponent, library as baseLibrary, promptOptions } from "@ticoag/
 export const library = baseLibrary.extend({ components: { add: [OrderStatus] } });
 ```
 
-`src/library.tsx` in the template shows a whole component. The base library has layout, text, inputs, tables, charts, drawings and about 60 functions for computing in an answer. Export the library and its prompt options from one file: `npm run prompt` turns both into the system prompt for your server.
+`src/library.tsx` in the template shows a whole component. The base library has layout, text, inputs, tables, charts, drawings, Mermaid diagrams, HTML pages and about 60 functions for computing in an answer. Export the library and its prompt options from one file: `npm run prompt` turns both into the system prompt for your server.
 
 Only add parameters at the end of a component. Saved answers name them by position, so a change of order breaks old conversations.
 
