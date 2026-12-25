@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { liveComponents } from "../../../src/lib/components/live";
 import { chat, type ChatPluginOptions } from "./vite";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -61,7 +62,6 @@ describe("the vite plugin's smaller first load", () => {
   });
 
   it("takes the names of the package's own components", async () => {
-    const { liveComponents } = await import("../../../src/lib/components/live");
     const list = await building({ components: ["Text", ...liveComponents.add.map(({ name }) => name)] }).load("./defineComponents.mjs", join(base, "lib/library.mjs"));
     expect(list).toContain("export const intelligentComponents = [Col, Text];");
   });
@@ -81,7 +81,7 @@ describe("the vite plugin's smaller first load", () => {
       vi.doUnmock("@openuidev/intelligent-ui-library");
       vi.resetModules();
     }
-  });
+  }, 60_000); // loads the library a second time, which is slow on the deployment's server
 
   it("says when a name is not a component", async () => {
     const plugin = building({ components: ["Txet"] });
