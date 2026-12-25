@@ -5,9 +5,11 @@ import { BASE_PATH } from "./src/lib/base-path";
 // files not ending in .tsx, and a server elsewhere takes their place.
 const isStatic = process.env.OAI_STATIC === "1";
 
-// The deployment builds on its small server. Its workflow checks the types in a step of
-// its own, since here that would run while the bundler still holds its memory.
+// The deployment builds on its small server, so it saves memory: its workflow checks the
+// types in a step of its own, and the bundler keeps no cache, as every build starts afresh.
 const isDeployment = process.env.OAI_STANDALONE === "1";
+
+const browserOnly = (path: string) => ({ [path]: { browser: path, default: "./src/lib/browser-only.mjs" } });
 
 const nextConfig: NextConfig = {
   output: isStatic ? "export" : isDeployment ? "standalone" : undefined,
@@ -15,10 +17,12 @@ const nextConfig: NextConfig = {
   basePath: BASE_PATH || undefined,
   allowedDevOrigins: ["127.0.0.1"],
   devIndicators: false,
-  ...(isDeployment ? { typescript: { ignoreBuildErrors: true }, experimental: { cpus: 1 } } : {}),
+  ...(isDeployment ? { typescript: { ignoreBuildErrors: true }, experimental: { cpus: 1, turbopackFileSystemCacheForBuild: false } } : {}),
   turbopack: {
     resolveAlias: {
-      mermaid: { browser: "mermaid", default: "./src/lib/no-mermaid.mjs" },
+      ...browserOnly("mermaid"),
+      ...browserOnly("lucide-react/dynamic.mjs"),
+      ...browserOnly("lucide-react/dynamicIconImports.mjs"),
       "react-syntax-highlighter": "./src/lib/code-highlighter.mjs",
       "react-syntax-highlighter/dist/cjs/styles/prism/index.js": "./src/lib/code-highlighter.mjs",
     },
