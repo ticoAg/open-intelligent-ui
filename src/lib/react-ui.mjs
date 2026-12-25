@@ -5,5 +5,5 @@ export { AgentInterface } from "@openuidev/react-ui/AgentInterface";
 export { IconButton } from "@openuidev/react-ui/IconButton";
 export { MarkDownRenderer } from "@openuidev/react-ui/MarkDownRenderer";
 export { GenUIUserMessage } from "@openuidev/react-ui/OpenUIChat";
-export { ToolLabelsProvider } from "@openuidev/react-ui/ToolCall";
+export { toolLabel, ToolLabelsProvider, useToolLabels } from "@openuidev/react-ui/ToolCall";
 export { TimelineEntry } from "@openuidev/react-ui/_shared/tool-renderer";

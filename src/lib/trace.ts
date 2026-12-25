@@ -1,14 +1,23 @@
-import { pairToolActivity, type Message, type ToolActivity } from "@openuidev/react-ui";
+import { pairToolActivity, type AssistantMessage, type Message, type ToolActivity } from "@openuidev/react-ui";
 import { withoutPreviews } from "./answer-preview";
 
 // What the model did before it answered, in the order it did it: it thinks,
 // calls tools, thinks about the results, and so on. The calls are in the saved
-// messages; the reasoning is only on the page, kept next to the call it led to.
+// messages; the reasoning is kept next to the call it led to, on the page while
+// it streams, and in the messages of a history that holds it.
 
-export type Reasoning = { before: ReadonlyMap<string, string>; current: string };
-export type TraceStep = { type: "thought"; id: string; text: string; live: boolean } | { type: "tool"; id: string; activity: ToolActivity };
+/** What a backend says about a tool call for the person reading, in its own words. */
+export type ToolNote = { title?: string; summary?: string };
+/** As a history gives them. `thought` is the reasoning that came before. */
+export type TracedCall = NonNullable<AssistantMessage["toolCalls"]>[number] & ToolNote & { thought?: string };
+export type TracedAnswer = AssistantMessage & { thought?: string };
 
-export const noReasoning: Reasoning = { before: new Map(), current: "" };
+export type Reasoning = { before: ReadonlyMap<string, string>; current: string; notes: ReadonlyMap<string, ToolNote> };
+export type TraceStep =
+  | { type: "thought"; id: string; text: string; live: boolean }
+  | ({ type: "tool"; id: string; activity: ToolActivity } & ToolNote);
+
+export const noReasoning: Reasoning = { before: new Map(), current: "", notes: new Map() };
 
 export function createReasoning() {
   let value = noReasoning;
@@ -31,13 +40,18 @@ export function createReasoning() {
     reset: () => set(noReasoning),
     append: (text: string) => set({ ...value, current: value.current + text }),
     called(id: string) {
-      if (value.current.trim()) set({ before: new Map(value.before).set(id, value.current), current: "" });
+      if (value.current.trim()) set({ ...value, before: new Map(value.before).set(id, value.current), current: "" });
+    },
+    /** A call's title and summary. A later word replaces an earlier one. */
+    note(id: string, { title, summary }: ToolNote) {
+      if (!title && !summary) return;
+      set({ ...value, notes: new Map(value.notes).set(id, { ...value.notes.get(id), ...(title ? { title } : {}), ...(summary ? { summary } : {}) }) });
     },
   };
 }
 
 /** The steps of one turn. messages are those after its question, up to the next one. */
-export function traceSteps(messages: Message[], { before, current }: Reasoning, running: boolean): TraceStep[] {
+export function traceSteps(messages: Message[], { before, current, notes }: Reasoning, running: boolean): TraceStep[] {
   const steps: TraceStep[] = [];
   const thought = (id: string, text: string, live = false) => {
     if (text.trim()) steps.push({ type: "thought", id, text: text.trim(), live });
@@ -45,15 +59,15 @@ export function traceSteps(messages: Message[], { before, current }: Reasoning, 
   const placed = new Set<string>();
   for (const message of messages) {
     if (message.role !== "assistant") continue;
+    thought(`of ${message.id}`, (message as TracedAnswer).thought ?? "");
     const activities = pairToolActivity(message, messages);
-    if (!activities.length) continue;
     for (const [i, activity] of activities.entries()) {
-      const { id } = activity.toolCall;
-      thought(`before ${id}`, before.get(id) ?? "");
+      const { id, thought: earlier, title, summary } = activity.toolCall as TracedCall;
+      thought(`before ${id}`, before.get(id) ?? earlier ?? "");
       placed.add(id);
       // What it wrote alongside its calls, rather than as the answer.
       if (i === 0) thought(`with ${id}`, withoutPreviews(message.content ?? ""));
-      steps.push({ type: "tool", id: activity.id, activity });
+      steps.push({ type: "tool", id: activity.id, activity, title, summary, ...notes.get(id) });
     }
   }
   // A call's message can reach the page just after the call itself.

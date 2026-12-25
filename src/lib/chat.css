@@ -96,6 +96,7 @@
 
 .chat-trace > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 4px 0 8px 5px;
   border-left: 2px solid color-mix(in srgb, currentColor 25%, transparent);
@@ -104,6 +105,51 @@
 
 .chat-trace > div > * {
   min-width: 0;
+}
+
+.chat-tool {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.chat-shell .chat-tool > svg {
+  flex: none;
+  margin-top: 5px;
+}
+
+.chat-tool > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-tool small {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  opacity: 0.8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-tool[data-state="failed"] > svg {
+  color: var(--openui-text-danger-primary, #c0362c);
+}
+
+.chat-tool[data-state="running"] > svg {
+  animation: chat-spin 1s linear infinite;
+}
+
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-tool[data-state="running"] > svg {
+    animation: none;
+  }
 }
 
 .chat-thought > summary {
@@ -124,6 +170,11 @@
 
 /* In line with the answers, which have no avatar beside them. */
 .openui-agent-thread-error { padding: 0 !important; }
+
+/* The trace belongs to the answer after it, not to the chat's next turn: less room between the two. */
+.openui-agent-thread-messages > .chat-trace:has(+ :not([class*="thread-message-user"])) {
+  margin-block-end: calc(var(--openui-space-m, 12px) - 2 * var(--openui-space-l, 18px));
+}
 
 /* The trace already shows that work is going on. */
 .openui-agent-thread-messages:has(.chat-trace[data-working]) .openui-agent-thread-message-loading {
@@ -253,10 +304,109 @@
   min-height: 0;
 }
 
+/* Someone has taken over from the model: said above the chat for as long as it lasts. */
+.chat-shell:has(> .chat-handling) {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-shell:has(> .chat-handling) > .openui-agent-container {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+.chat-handling {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  background: var(--openui-foreground);
+  border-bottom: 1px solid var(--openui-sunk);
+  color: var(--openui-text-neutral-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.chat-handling img {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* A table in a narrow chat: cells wrap, numbers do not, and what still does not fit
+   scrolls within the table. A shadow at an edge says that there is more that way:
+   the two covers move with the content and hide the shadows at the ends. */
+@container (max-width: 600px) {
+  .chat-shell .openui-table-container {
+    --cover: var(--openui-foreground);
+    --edge: color-mix(in srgb, var(--openui-text-neutral-primary) 20%, transparent);
+    background:
+      linear-gradient(to right, var(--cover) 40%, transparent) left / 40px 100% no-repeat local,
+      linear-gradient(to left, var(--cover) 40%, transparent) right / 40px 100% no-repeat local,
+      linear-gradient(to right, var(--edge), transparent) left / 16px 100% no-repeat scroll,
+      linear-gradient(to left, var(--edge), transparent) right / 16px 100% no-repeat scroll;
+  }
+
+  .chat-shell :is(.openui-table-cell, .openui-table-head) {
+    padding-inline: 10px;
+    vertical-align: top;
+  }
+
+  .chat-shell .openui-table-cell {
+    min-width: 9em;
+    white-space: normal;
+  }
+
+  .chat-shell .openui-table-cell.openui-table-align-right {
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
+
+/* Questions to ask next. */
+.chat-followups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-shell .chat-followups button {
+  max-width: 100%;
+  padding: 7px 14px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 18px;
+  font-size: 14px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.chat-shell .chat-followups button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* Read-only: one conversation, with nothing to write in or switch with. */
 .chat-shell[data-readonly] :is(
   .openui-agent-sidebar-container, .openui-agent-sidebar-resize-edge, .openui-agent-composer-slot, .openui-agent-conversation-starter,
   .openui-agent-mobile-header > button, .openui-agent-mobile-header-new-chat
+) {
+  display: none;
+}
+
+/* One conversation at a time: no list of them, and so no way to it. */
+.chat-shell[data-single] :is(.openui-agent-sidebar-container, .openui-agent-sidebar-resize-edge, .openui-agent-mobile-header > button) {
+  display: none;
+}
+
+/* A backend that keeps every conversation. The menus open outside the chat's element. */
+:root:has(.chat-shell[data-keep]) :is(
+  .openui-agent-thread-header__actions-item--destructive, .openui-agent-thread-button-dropdown-menu-item.openui-button-base-destructive-tertiary
 ) {
   display: none;
 }

@@ -1,6 +1,7 @@
 import type { Message } from "@openuidev/react-ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { incoming, isReply, mergeHistory, outgoing, readReply, subscribeTo, toReply, type ReplyEvent } from "./replies";
+import { openAIResponses } from "./chat-format";
+import { apart, incoming, isBreak, isReply, mergeHistory, outgoing, readReply, subscribeTo, toReply, type ReplyEvent } from "./replies";
 
 const mei = { name: "Mei <3 \"A&B\"", avatar: "https://example.com/a.png?x=1&y=2" };
 
@@ -21,9 +22,61 @@ describe("a person's reply", () => {
       { id: "2", role: "assistant", content: 'root = Text("hi")' },
       { id: "3", role: "assistant", content: ']]>openui:content\nroot = Text("hi")\n]]>openui:context\n[{"n":1}]' },
     ];
-    expect(incoming(messages)).toEqual(messages);
+    expect(incoming(messages).some(isReply)).toBe(false);
     expect(outgoing(messages)).toEqual(messages);
-    expect(messages.some(isReply)).toBe(false);
+    expect(outgoing(incoming(messages))).toEqual(messages);
+  });
+});
+
+describe("answers that follow each other", () => {
+  const item = (id: string, role: string, text: string) => ({ id, type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] });
+  const call = { id: "fc", type: "function_call", call_id: "c", name: "find", arguments: "{}" };
+  const output = { id: "fo", type: "function_call_output", call_id: "c", output: "found" };
+  const load = (items: unknown[]) => incoming(openAIResponses.messages.fromApi(items as never));
+  const turns = (messages: Message[]) => messages.map((m) => (isBreak(m) ? "|" : m.id));
+
+  it("each get a turn of their own, the first with its reasoning", () => {
+    const messages = load([
+      item("q", "user", "Call me"),
+      { type: "reasoning", summary: [{ type: "summary_text", text: "Ask for a number." }] },
+      item("a", "assistant", 'root = Text("Leave your number")'),
+      item("b", "assistant", 'root = Text("Noted")'),
+    ]);
+    expect(turns(messages)).toEqual(["q", "a", "|", "b"]);
+    expect(messages[1]).toMatchObject({ thought: "Ask for a number." });
+    expect(outgoing(messages).map((m) => [m.role, m.content])).toEqual([
+      ["user", "Call me"],
+      ["assistant", 'root = Text("Leave your number")'],
+      ["assistant", 'root = Text("Noted")'],
+    ]);
+    expect(apart(messages)).toBe(messages); // done once is done
+  });
+
+  it("stay one turn when the first goes on with calls", () => {
+    expect(turns(load([item("q", "user", "?"), item("a", "assistant", "Let me look"), call, output, item("b", "assistant", "Here")]))).toEqual(["q", "a", "fo", "b"]);
+  });
+
+  it("come apart after a turn with calls, and around empty messages", () => {
+    const messages: Message[] = [
+      { id: "q", role: "user", content: "?" },
+      { id: "a", role: "assistant", content: "Here" },
+      { id: "e", role: "assistant", content: "" },
+      { id: "b", role: "assistant", toolCalls: [{ id: "c", type: "function", function: { name: "find", arguments: "{}" } }] },
+      { id: "t", role: "tool", toolCallId: "c", content: "found" },
+      { id: "d", role: "assistant", content: "And there" },
+    ];
+    expect(turns(apart(messages))).toEqual(["q", "a", "e", "|", "b", "t", "d"]);
+  });
+
+  it("keep what is on the page when the history is loaded again", () => {
+    const first = load([item("q", "user", "Call me"), item("streamed", "assistant", "Leave your number")]);
+    const answer = { ...first[1]!, content: ']]>openui:content\nLeave your number\n]]>openui:context\n[{"$sent":true}]' } as Message;
+    const again = load([item("q", "user", "Call me"), item("stored", "assistant", "Leave your number"), item("b", "assistant", "Noted")]);
+    const merged = mergeHistory([first[0]!, answer], again);
+    expect(turns(merged)).toEqual(["q", "streamed", "|", "b"]);
+    expect(merged[1]).toBe(answer);
+    // The next reload changes nothing.
+    expect(mergeHistory(merged, again).every((m, i) => m === merged[i])).toBe(true);
   });
 });
 
@@ -91,6 +144,15 @@ describe("the stream of replies", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(seen).toEqual([event("2")]);
     expect(error).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads who has the conversation, and nobody", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const status = (data: string) => `event: status\ndata: ${data}\n\n`;
+    const { seen } = server((write) => write(status('{"handledBy":{"name":"Mei"}}') + status("{}") + status('{"handledBy":{}}') + status('{"handledBy":null}')));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(seen).toEqual([{ handledBy: { name: "Mei" } }, { handledBy: null }]);
+    expect(error).toHaveBeenCalledTimes(2);
   });
 
   it("connects again after an end or a failure, where it left off, and says that something may be missing", async () => {

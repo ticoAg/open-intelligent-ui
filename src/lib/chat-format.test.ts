@@ -46,6 +46,40 @@ describe("OpenAI Responses format", () => {
     expect(openAIResponses.messages.fromApi(stored)).toMatchObject([{ id: "m0", role: "user", content: "Hello" }, { id: "m1", role: "assistant", content: "Hi" }]);
   });
 
+  it("keeps a history's reasoning, and what it says about each call", () => {
+    const history = openAIResponses.messages.fromApi([
+      { id: "q", type: "message", role: "user", content: "Where is my order?" },
+      { id: "r1", type: "reasoning", summary: [{ type: "summary_text", text: "Look it up." }] },
+      { id: "c", type: "function_call", call_id: "a", name: "find_order", arguments: "{}", title: "Looking up your order" },
+      { id: "o", type: "function_call_output", call_id: "a", output: "{}", title: "Found your order", summary: "Arrives tomorrow" },
+      { id: "c2", type: "function_call", call_id: "b", name: "find_parcel", arguments: "{}" },
+      { id: "o2", type: "function_call_output", call_id: "b", status: "failed" },
+      { id: "r2", type: "reasoning", content: [{ type: "reasoning_text", text: "Say when." }] },
+      { type: "message", role: "assistant", content: "Tomorrow." },
+    ]) as unknown as Record<string, unknown>[];
+    expect(history).toMatchObject([
+      { role: "user" },
+      { role: "assistant", toolCalls: [{ id: "a", title: "Found your order", summary: "Arrives tomorrow", thought: "Look it up." }, { id: "b" }] },
+      { role: "tool", toolCallId: "a" },
+      { role: "tool", toolCallId: "b", error: "failed" },
+      { role: "assistant", content: "Tomorrow.", thought: "Say when." },
+    ]);
+    // None of it goes back to the backend.
+    expect(JSON.stringify(openAIResponses.messages.toApi(history as never))).not.toMatch(/title|thought|Look it up/);
+  });
+
+  it("gives a call's events its title, summary and failure", async () => {
+    const source = sse(
+      { type: "response.output_item.added", item: { type: "function_call", id: "i", call_id: "a", name: "find_order", title: "Looking" } },
+      { type: "response.output_item.added", item: { type: "function_call_output", id: "o", call_id: "a", output: "", status: "failed", summary: "No such order" } },
+    );
+    const events = await eventsOf(inPieces(source, 9));
+    expect(events).toMatchObject([
+      { type: EventType.TOOL_CALL_START, toolCallId: "a", title: "Looking" },
+      { type: EventType.TOOL_CALL_RESULT, toolCallId: "a", title: "Looking", summary: "No such order", isError: true, error: "failed" },
+    ]);
+  });
+
   it("passes everything else on as OpenUI's adapter reads it", async () => {
     const source = sse(call("a"), { type: "response.function_call_arguments.delta", item_id: "i-a", delta: "{}" },
       { type: "response.function_call_arguments.done", item_id: "i-a" }, thought("why"), text("x"), { type: "response.output_text.done", item_id: "m" }).replaceAll("\n", "\r\n");
@@ -74,5 +108,17 @@ describe("OpenAI Responses format", () => {
     const events = openAIResponses.stream.parse(response)[Symbol.asyncIterator]();
     expect((await events.next()).value).toMatchObject({ delta: "why" });
     await expect(events.next()).rejects.toThrow("lost");
+  });
+});
+
+describe("a history whose calls have no arguments", () => {
+  it.each(["function_call", "mcp_call"])("still shows: %s", (type) => {
+    const messages = openAIResponses.messages.fromApi([
+      { id: "q", type: "message", role: "user", content: "Where is my order?" },
+      { id: "c", type, call_id: "c", name: "find_order" },
+      ...(type === "function_call" ? [{ id: "o", type: "function_call_output", call_id: "c" }] : []),
+    ] as never);
+    const calls = messages.flatMap((m) => (m.role === "assistant" ? (m.toolCalls ?? []) : []));
+    expect(calls.map((c) => c.function.arguments)).toEqual([""]);
   });
 });

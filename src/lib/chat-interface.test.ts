@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpBackend } from "./chat-backend";
 import { openAIResponses, type ChatFormat } from "./chat-format";
 import { chatInterface } from "./chat-interface";
+import { sentInHost } from "./host";
+import { toReply } from "./replies";
+
+vi.mock("./host", async (original) => ({ ...(await original<object>()), sentInHost: vi.fn() }));
 
 beforeEach(() => {
   vi.stubGlobal("requestAnimationFrame", (run: () => void) => setTimeout(run));
@@ -69,5 +73,25 @@ describe.each(Object.entries(backends))("chat over %s", (name, { format, body })
     const [asked, answered] = [...shown.values()];
     expect(asked).toMatchObject({ toolCalls: [{ id: "a", function: { name: "search" } }] });
     expect(answered.content).toBe('title = Text("Hi")\nroot = Col([title]) // preview\nroot = Col([title])');
+  });
+});
+
+describe("what the host page hears of a question", () => {
+  beforeEach(() => vi.mocked(sentInHost).mockClear());
+
+  it("is the thread and whether it starts it, not the words, once the backend has taken it", async () => {
+    const answers = [500, 204, 200];
+    const send = async () => new Response(null, { status: answers.shift() });
+    const { llm } = chatInterface({ send, streamProtocol: { async *parse() {} } }, { components: {} });
+    const question = (id: string): Message => ({ id, role: "user", content: "secret" });
+    const ask = (messages: Message[]) => llm.send({ threadId: "t", messages, signal: new AbortController().signal });
+    const reply = toReply({ id: "r", content: "Hello", sender: { name: "Mei" } });
+    const refused = question("1");
+    await ask([reply, refused]);
+    expect(sentInHost).not.toHaveBeenCalled();
+    const taken = question("2");
+    await ask([reply, refused, taken]);
+    await ask([reply, refused, taken, { id: "a", role: "assistant", content: "x" }, question("3")]);
+    expect(vi.mocked(sentInHost).mock.calls).toEqual([[{ threadId: "t", first: true }], [{ threadId: "t", first: false }]]);
   });
 });
