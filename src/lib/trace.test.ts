@@ -38,6 +38,20 @@ describe("trace of a turn", () => {
     expect(show([{ id: "m", role: "assistant", content: "answer" }], noReasoning, false)).toEqual([]);
   });
 
+  it("says of each call what the stream or the history said, the stream having the last word", () => {
+    const saved = calls("m1", "", "a");
+    Object.assign((saved[0] as { toolCalls: object[] }).toolCalls[0]!, { title: "Old title", summary: "Old summary", thought: "Saved thought" });
+    const store = createReasoning();
+    store.note("a", { title: "New title" });
+    store.note("a", {});
+    const steps = traceSteps([...saved, { id: "m2", role: "assistant", content: "x", thought: "Last thought" } as Message], store.read(), false);
+    expect(steps).toMatchObject([
+      { type: "thought", text: "Saved thought" },
+      { type: "tool", title: "New title", summary: "Old summary" },
+      { type: "thought", text: "Last thought" },
+    ]);
+  });
+
   it("starts over when the question is sent again", () => {
     const store = createReasoning();
     store.append("old");

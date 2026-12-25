@@ -77,7 +77,10 @@ export function localChatStorage(prefix: string): ThreadStore {
         return thread;
       },
       async getMessages(threadId) {
-        return read<Message[]>(messagesKey(threadId), []);
+        const saved = read<Message[] | null>(messagesKey(threadId), null);
+        if (saved) return saved;
+        if (read<Thread[]>(THREADS, []).some((t) => t.id === threadId)) return [];
+        throw Object.assign(new Error("No such conversation"), { status: 404 });
       },
       async updateThread(thread) {
         write(THREADS, read<Thread[]>(THREADS, []).map((t) => (t.id === thread.id ? { ...t, ...thread, isPending: undefined } : t)));

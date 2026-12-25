@@ -6,8 +6,9 @@ import { Diagram } from "./mermaid";
 import { closeMarks, holdLine, splitDiagrams } from "./streamed-text";
 
 const { Markdown: BaseMarkdown, Text: BaseText } = base.components;
-const MarkdownView = BaseMarkdown!.component;
-const TextView = BaseText!.component;
+// Either is missing when an app's build leaves it out; live.ts then does not use ours.
+const MarkdownView = BaseMarkdown?.component!;
+const TextView = BaseText?.component!;
 
 /** The library's Markdown, without half-written marks while it streams, and with ```mermaid blocks drawn. */
 export const Markdown = {

@@ -10,7 +10,7 @@
     "start": "node --env-file=.env server/server.mjs"
   },
   "dependencies": {
-    "@ticoag/open-intelligent-ui": "^0.1.0",
+    "@ticoag/open-intelligent-ui": "^0.2.0",
     "openai": "^7.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

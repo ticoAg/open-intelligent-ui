@@ -1,6 +1,6 @@
 {
   "name": "@ticoag/open-intelligent-ui",
-  "version": "0.1.0",
+  "version": "0.2.4",
   "description": "A chat whose answers are interactive interfaces: for web pages, phones, WebViews and as a widget on any site. Bring your own backend.",
   "license": "MIT",
   "repository": {

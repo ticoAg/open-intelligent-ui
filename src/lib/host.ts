@@ -13,6 +13,8 @@ type HostState = {
   thread: string | null;
   /** Someone else looks at the user's chat: nothing can be sent or changed. The server must not allow it either. */
   readOnly: boolean;
+  /** The reader's language, e.g. "zh-CN", for the app's words. */
+  locale: string | null;
 };
 type FromHost =
   | { type: "say"; text: string }
@@ -32,19 +34,22 @@ export function mayEmbed(origin: string, own: string, list: readonly string[] = 
   return origin === own || listed.includes("*") || (origin !== "null" && listed.includes(origin));
 }
 
-const initial: HostState = { theme: "light", closable: false, thread: null, readOnly: false };
+const initial: HostState = { theme: "light", closable: false, thread: null, readOnly: false, locale: null };
 
-/** On its own the page has no host to tell it: ?thread=<id> opens a conversation, &readonly only to look at. */
+/** On its own the page has no host to tell it: ?thread=<id> opens a conversation, &readonly only to look at, &locale=zh-CN picks the words. */
 export function stateIn(search: string): HostState {
   const params = new URLSearchParams(search);
-  return { ...initial, thread: params.get("thread") || null, readOnly: params.has("readonly") };
+  return { ...initial, thread: params.get("thread") || null, readOnly: params.has("readonly"), locale: params.get("locale") || null };
 }
 
 let state = typeof window === "undefined" || embedded ? initial : stateIn(window.location.search);
 const listeners = new Set<() => void>();
+function changed() {
+  for (const notify of listeners) notify();
+}
 function setState(next: Partial<HostState>) {
   state = { ...state, ...next };
-  for (const notify of listeners) notify();
+  changed();
 }
 export const hostState = {
   subscribe(listener: () => void) {
@@ -59,17 +64,44 @@ let context: unknown;
 /** What the host page says the user is looking at, as AG-UI context entries. */
 export const hostContext = () => (context == null ? [] : [{ description: "The page the user is looking at", value: JSON.stringify(context) }]);
 
+// What the host page said for the user and the chat has not sent yet. It waits
+// here, not in a component: a narrow chat mounts its components twice, and the
+// first ones may already have heard it.
+let said: readonly string[] = [];
+let sending = false;
+let linked = false; // the components mounted now have their channel to the host
+const nothing: readonly string[] = [];
+/** For useSyncExternalStore with hostState.subscribe: a new list each time there may be something to send. */
+export const saidByHost = { read: () => said, readOnServer: () => nothing };
+function keep(list: readonly string[]) {
+  said = [...list];
+  changed();
+}
+
+/** Sends the message that has waited longest, unless one is being sent or the channel is not there yet. */
+export function sendSaid(send: (text: string) => Promise<unknown>) {
+  const [text, ...rest] = said;
+  if (text === undefined || sending || !linked) return;
+  sending = true;
+  keep(rest);
+  void send(text).finally(() => {
+    sending = false;
+    keep(said);
+  });
+}
+
 let port: MessagePort | undefined;
 let connected = () => {};
 const connection = new Promise<void>((resolve) => { connected = resolve; });
 const asked = new Map<number, { resolve(token: string | null): void; reject(error: Error): void }>();
 let lastId = 0;
 
-/** Tells the host the chat is up, and passes on what the host says for the user. */
-export function connectHost(say: (text: string) => void, origins?: readonly string[]): (() => void) | undefined {
+/** Tells the host the chat is up, and takes what the host says for the user. */
+export function connectHost(origins?: readonly string[]): (() => void) | undefined {
   if (!embedded) return;
+  linked = false; // until the answer to "ready": the loader closes a channel it replaces
   function onPort({ data }: MessageEvent<FromHost>) {
-    if (data.type === "say") say(data.text);
+    if (data.type === "say") keep([...said, data.text]);
     if (data.type === "context") context = data.value;
     if (data.type === "closable") setState({ closable: data.value });
     if (data.type === "token") {
@@ -87,22 +119,41 @@ export function connectHost(say: (text: string) => void, origins?: readonly stri
     port = ports[0];
     port.onmessage = onPort;
     port.postMessage({ type: "hello" });
+    // On a phone the chat mounts twice and the loader replaces the channel: ask again what the old one lost.
+    for (const id of asked.keys()) port.postMessage({ type: "token", id });
     setState({
       theme: data.theme === "dark" ? "dark" : "light",
       closable: data.closable === true,
       thread: typeof data.thread === "string" && data.thread ? data.thread : null,
       readOnly: data.readOnly === true,
+      locale: typeof data.locale === "string" && data.locale ? data.locale : null,
     });
+    linked = true;
+    keep(said);
     connected();
   }
+  // Escape closes the panel, unless something here had a use for it: a menu or a
+  // dialog, or text that is being composed, which Safari tells only by 229.
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) closeInHost();
+  }
+  window.addEventListener("keydown", onKey);
   window.addEventListener("message", onWindow);
   window.parent.postMessage({ type: "oiu:ready", version: VERSION }, "*");
-  return () => window.removeEventListener("message", onWindow);
+  return () => {
+    linked = false;
+    window.removeEventListener("keydown", onKey);
+    window.removeEventListener("message", onWindow);
+  };
 }
 
 export const closeInHost = () => port?.postMessage({ type: "close" });
 export const docInHost = (doc: { threadId: string; rev: number }) => port?.postMessage({ type: "doc", doc });
 export const replyInHost = (message: { threadId: string; id: string }) => port?.postMessage({ type: "message", message });
+/** For the host's analytics. What was said stays here. */
+export const sentInHost = (sent: { threadId: string; first: boolean }) => port?.postMessage({ type: "sent", sent });
+/** The open conversation, null for a new one, so that the host can open it again. */
+export const threadInHost = (threadId: string | null) => port?.postMessage({ type: "thread", threadId });
 export const actInHost = (action: HostAction) => port?.postMessage({ type: "action", action });
 
 async function askHost(): Promise<string | null> {

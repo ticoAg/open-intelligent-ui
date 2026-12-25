@@ -22,6 +22,8 @@ export interface ChatBackend {
   docs?: DocStore;
   /** Messages that arrive on their own, such as a person's replies. Without it there are none. */
   subscribe?: Subscribe;
+  /** How requests to the backend are sent, for components that send their own; hostFetch when absent. */
+  fetch?: typeof fetch;
   /** Photos and street routes; without it, photos stay blank and routes are straight lines. */
   media?: MediaSource;
 }
@@ -41,6 +43,7 @@ export type HttpBackendOptions = Omit<ChatBackend, "llm" | "subscribe"> & {
 export function httpBackend({ url, format, headers, events, fetch: send = hostFetch, ...rest }: HttpBackendOptions): ChatBackend {
   return {
     ...rest,
+    fetch: send,
     llm: {
       streamProtocol: format.stream,
       send: ({ threadId, messages, signal, doc }) =>
