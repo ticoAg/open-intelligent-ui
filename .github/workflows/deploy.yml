@@ -27,6 +27,7 @@ jobs:
           persist-credentials: false
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - run: npm run typecheck
       - name: Fetch optional card images
         run: timeout 120 npm run cards:art || printf '%s\n' '::warning::Using card monograms'
       - run: npm run build
