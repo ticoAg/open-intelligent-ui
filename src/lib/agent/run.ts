@@ -40,6 +40,7 @@ async function* relayReply(stream: AsyncIterable<ChatCompletionChunk>, id: strin
   yield { type: "response.output_item.added", item: { id, type: "message", role: "assistant", content: [], status: "in_progress" }, output_index: 0 };
   let text = "";
   let reasoningContent = "";
+  let cutOff = false;
   const calls: Call[] = [];
   const fixer = createMinMaxFixer();
   function* answer(delta: string) {
@@ -49,6 +50,7 @@ async function* relayReply(stream: AsyncIterable<ChatCompletionChunk>, id: strin
   }
   for await (const chunk of stream) {
     const part = chunk.choices?.[0]?.delta;
+    cutOff ||= chunk.choices?.[0]?.finish_reason === "length";
     const reasoning = reasoningText(part);
     if (reasoning) yield { type: reasoningDelta, item_id: id, delta: reasoning };
     const raw = (part as { reasoning_content?: unknown } | undefined)?.reasoning_content;
@@ -63,7 +65,7 @@ async function* relayReply(stream: AsyncIterable<ChatCompletionChunk>, id: strin
   }
   yield* answer(fixer.end());
   yield { type: "response.output_text.done", item_id: id, output_index: 0, content_index: 0, text };
-  return { text, reasoningContent, calls: calls.filter(Boolean) };
+  return { text, reasoningContent, cutOff, calls: calls.filter(Boolean) };
 }
 
 async function runCall(call: Call, index: number, { tools, signal }: Agent): Promise<Result> {
@@ -90,8 +92,9 @@ export async function* runAgent(reply: AsyncIterable<ChatCompletionChunk>, agent
   const run = `msg_${crypto.randomUUID()}`;
   const messages = [...(agent?.messages ?? [])];
   let mustAnswer = !agent;
+  let ending = "response.completed";
   for (let round = 0; ; round++) {
-    const { text, reasoningContent, calls } = yield* relayReply(reply, `${run}_${round}`);
+    const { text, reasoningContent, cutOff, calls } = yield* relayReply(reply, `${run}_${round}`);
     if (agent && !mustAnswer && calls.length) {
       messages.push({
         role: "assistant",
@@ -116,6 +119,7 @@ export async function* runAgent(reply: AsyncIterable<ChatCompletionChunk>, agent
       }
       mustAnswer = round + 1 >= MAX_TOOL_ROUNDS;
     } else if (text.trim()) {
+      if (cutOff) ending = "response.incomplete";
       break;
     } else if (!agent || mustAnswer) {
       throw new Error("The model returned an empty answer. Try again.");
@@ -126,5 +130,5 @@ export async function* runAgent(reply: AsyncIterable<ChatCompletionChunk>, agent
     if (mustAnswer) messages.push({ role: "user", content: ANSWER_NOW });
     reply = await agent.ask(messages, !mustAnswer);
   }
-  yield { type: "response.completed" };
+  yield { type: ending };
 }
