@@ -4,6 +4,7 @@ import { useThread, useThreadList, type AssistantMessage, type Message, type Use
 import { BuiltinActionType, buildMessage, parseMessage, Renderer, type ActionEvent, type Library } from "@openuidev/react-lang";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { runLibraryAction } from "./actions";
+import { proseOf } from "./answer-preview";
 import { actInHost, hostState } from "./host";
 import { sameData, type DocSession } from "./shared-doc";
 
@@ -32,6 +33,15 @@ export function readAnswer(raw: string, streaming: boolean) {
   }
   const state: unknown = Array.isArray(context) ? context[0] : context;
   return { content, attributes: parsed.attributes, state: (state && typeof state === "object" ? state : {}) as Record<string, unknown> };
+}
+
+/** What to render: the program, or the text of a model that answered in Markdown instead. */
+export function asProgram(content: string, streaming = false): string {
+  const text = proseOf(content);
+  if (text === null) return content;
+  // Left open while it streams, so that each step only adds to the one before, as in a program.
+  const start = `root = Col([Markdown(${JSON.stringify(text).slice(0, -1)}`;
+  return streaming ? start : `${start}")])`;
 }
 
 export const useReadOnly = () => useSyncExternalStore(hostState.subscribe, hostState.read, hostState.readOnServer).readOnly;
@@ -86,7 +96,7 @@ export function Program({ message, isStreaming, library, session }: ProgramProps
     else if (!runLibraryAction(event) && !readOnly) actInHost({ name: event.type, params: event.params });
   }, [processMessage, readOnly]);
 
-  return content && <Renderer key={refused} response={content} library={library} isStreaming={isStreaming} initialState={initialState} onStateUpdate={onStateUpdate} onAction={act} />;
+  return content && <Renderer key={refused} response={asProgram(content, isStreaming)} library={library} isStreaming={isStreaming} initialState={initialState} onStateUpdate={onStateUpdate} onAction={act} />;
 }
 
 type AnswerParts = { library: Library; sessions?: (threadId: string) => DocSession; /** Below an answer. */ after?: (messages: Message[], id: string) => ReactNode };
