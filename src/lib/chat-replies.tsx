@@ -2,7 +2,7 @@
 
 import { MarkDownRenderer, useThread, useThreadList, type Message, type UserMessage } from "@openuidev/react-ui";
 import type { Library } from "@openuidev/react-lang";
-import { use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Program } from "./chat-answer";
 import type { ThreadStore } from "./chat-backend";
 import { TextsContext } from "./chat-texts";
@@ -46,21 +46,7 @@ export function HandledBy({ sender }: { sender: Sender }) {
 
 const NEAR_THE_END = 160;
 
-/** Whether the user is reading the end of the conversation, not counting `added` pixels that just appeared there. */
-function atTheEnd(added = 0) {
-  const area = document.querySelector(".openui-agent-thread-scroll-area");
-  return !!area && area.scrollHeight - area.scrollTop - area.clientHeight - added < NEAR_THE_END;
-}
-
-/** Brings a reply into view, and again once its pictures have their height. */
-function bringIntoView(id: string | undefined) {
-  const reply = id && document.querySelector(`[data-reply="${CSS.escape(id)}"]`);
-  if (!reply) return;
-  reply.scrollIntoView({ block: "nearest" });
-  for (const image of reply.querySelectorAll("img")) {
-    if (!image.complete) image.addEventListener("load", () => atTheEnd(image.offsetHeight) && reply.scrollIntoView({ block: "nearest" }), { once: true });
-  }
-}
+const scrollArea = () => document.querySelector(".openui-agent-thread-scroll-area");
 
 type Listening = {
   subscribe: Subscribe;
@@ -99,24 +85,47 @@ function Listen({ threadId, subscribe, storage, onHandling, followed }: Listenin
     };
   }, [subscribe, threadId, onHandling, followed]);
 
+  const last = messages.at(-1)?.id;
+  const latest = useRef(last);
+  useLayoutEffect(() => { latest.current = last; }, [last]);
+  const shown = useRef<{ id: string; top: number } | null>(null);
   // Not animated and not in an animation frame: neither happens in a tab in the background, and a second
   // reply during the animation would find the user away from the end.
+  const show = useCallback((id: string | undefined) => {
+    const reply = id && document.querySelector(`[data-reply="${CSS.escape(id)}"]`);
+    if (!reply) return;
+    reply.scrollIntoView({ block: "nearest" });
+    shown.current = { id, top: scrollArea()?.scrollTop ?? 0 };
+  }, []);
+  /** Whether the reply shown is still the last message and the user has not gone back since, however much has loaded above it. */
+  const stayed = useCallback(() => !!shown.current && shown.current.id === latest.current && (scrollArea()?.scrollTop ?? 0) >= shown.current.top, []);
+  const atTheEnd = useCallback(() => {
+    const area = scrollArea();
+    return stayed() || (!!area && area.scrollHeight - area.scrollTop - area.clientHeight < NEAR_THE_END);
+  }, [stayed]);
+
   const arrived = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    bringIntoView(arrived.current);
+    show(arrived.current);
     arrived.current = undefined;
-  }, [messages]);
+  }, [messages, show]);
+
+  // A picture has no height until it loads, and then pushes down what follows it.
+  useEffect(() => {
+    const onLoad = (event: Event) => {
+      if (event.target instanceof HTMLImageElement && scrollArea()?.contains(event.target) && stayed()) show(latest.current);
+    };
+    document.addEventListener("load", onLoad, true);
+    return () => document.removeEventListener("load", onLoad, true);
+  }, [show, stayed]);
 
   // A loaded conversation is scrolled to the user's last message, which leaves replies after it out of view.
-  const last = messages.at(-1)?.id;
   const loaded = !loading && !!last;
-  const latest = useRef(last);
-  useEffect(() => { latest.current = last; });
   useEffect(() => {
     if (!loaded) return;
-    const timer = setTimeout(() => bringIntoView(latest.current)); // after that scroll has started
+    const timer = setTimeout(() => show(latest.current)); // after that scroll has started
     return () => clearTimeout(timer);
-  }, [loaded]);
+  }, [loaded, show]);
 
   const now = useRef({ messages, busy });
   useEffect(() => { now.current = { messages, busy }; });
@@ -135,14 +144,14 @@ function Listen({ threadId, subscribe, storage, onHandling, followed }: Listenin
     // Threads kept in this browser have nothing newer elsewhere.
     if (!waiting.includes("changed") || !storage || storage.saveMessages) return;
     storage.thread.getMessages(threadId).then((loaded) => {
-      const { messages: shown, busy: started } = now.current;
+      const { messages: before, busy: started } = now.current;
       if (started) return setWaiting((list) => ["changed", ...list]); // the user went on meanwhile: after that answer
-      const next = mergeHistory(shown, loaded);
-      if (next.length === shown.length && next.every((m, i) => m === shown[i])) return;
-      if (atTheEnd() && next.at(-1)!.id !== shown.at(-1)?.id) arrived.current = next.at(-1)!.id;
+      const next = mergeHistory(before, loaded);
+      if (next.length === before.length && next.every((m, i) => m === before[i])) return;
+      if (atTheEnd() && next.at(-1)!.id !== before.at(-1)?.id) arrived.current = next.at(-1)!.id;
       setMessages(next);
     }, (err) => console.error("Could not load the conversation again:", err));
-  }, [busy, waiting, messages, appendMessages, setMessages, storage, threadId]);
+  }, [busy, waiting, messages, appendMessages, setMessages, storage, threadId, atTheEnd]);
   return null;
 }
 

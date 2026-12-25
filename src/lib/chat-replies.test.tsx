@@ -98,18 +98,24 @@ describe("replies in the chat", () => {
     vi.stubGlobal("requestAnimationFrame", () => 0);
     const seen: (string | undefined)[] = [];
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) { if (this.dataset.reply) seen.push(this.dataset.reply); });
-    await act(async () => on({ id: "r1", content: "One", sender: mei }));
-    await act(async () => on({ id: "r2", content: "![map](https://example.com/map.png)", sender: mei }));
-    expect(seen).toEqual(["r1", "r2"]);
-    const image = page.querySelector<HTMLImageElement>('[data-reply="r2"] img[src$="map.png"]')!;
-    image.dispatchEvent(new Event("load"));
-    if (!image.complete) expect(seen).toEqual(["r1", "r2", "r2"]);
-
     const area = page.querySelector(".openui-agent-thread-scroll-area")!;
-    Object.defineProperty(area, "scrollHeight", { value: 2000, configurable: true }); // reading further up
-    seen.length = 0;
+    area.scrollTop = 500;
+    await act(async () => on({ id: "r1", content: "![map](https://example.com/map.png)", sender: mei }));
+    await act(async () => on({ id: "r2", content: "Two", sender: mei }));
+    expect(seen).toEqual(["r1", "r2"]);
+    // A picture further up that loads late pushes the end down.
+    Object.defineProperty(area, "scrollHeight", { value: 2000, configurable: true });
+    const image = page.querySelector<HTMLImageElement>('[data-reply="r1"] img[src$="map.png"]')!;
+    image.dispatchEvent(new Event("load"));
+    expect(seen).toEqual(["r1", "r2", "r2"]);
     await act(async () => on({ id: "r3", content: "Three", sender: mei }));
-    expect(text()).toContain("Three");
+    expect(seen).toEqual(["r1", "r2", "r2", "r3"]);
+
+    area.scrollTop = 100; // the user goes back to read
+    seen.length = 0;
+    image.dispatchEvent(new Event("load"));
+    await act(async () => on({ id: "r4", content: "Four", sender: mei }));
+    expect(text()).toContain("Four");
     expect(seen).toEqual([]);
     scroll.mockRestore();
   });
