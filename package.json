@@ -22,10 +22,10 @@
     "cards:art": "node scripts/fetch-card-art.mjs"
   },
   "dependencies": {
-    "@openuidev/intelligent-ui-library": "^0.0.1",
-    "@openuidev/lang-core": "^1.1.1",
-    "@openuidev/react-lang": "^1.1.1",
-    "@openuidev/react-ui": "^0.18.1",
+    "@openuidev/intelligent-ui-library": "^0.0.7",
+    "@openuidev/lang-core": "^1.4.2",
+    "@openuidev/react-lang": "^1.4.2",
+    "@openuidev/react-ui": "^0.20.8",
     "chess.js": "^1.4.0",
     "katex": "^0.16.47",
     "lucide-react": "^0.562.0",
@@ -39,7 +39,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@openuidev/cli": "0.4.1",
+    "@openuidev/cli": "0.6.6",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

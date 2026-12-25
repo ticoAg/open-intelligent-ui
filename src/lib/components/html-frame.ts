@@ -60,3 +60,10 @@ export function nextWrite(written: Written, next: Written): ToFrame | "restart" 
   if (written.done || !next.text.startsWith(written.text)) return "restart";
   return { type: "iui-html-write", text: next.text.slice(written.text.length), done: next.done };
 }
+
+/** The finite numbers of HtmlView's data as JSON, or null when it has none. A string, so that equal data is not sent twice. */
+export function pageNumbers(data: unknown): string | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const numbers = Object.entries(data).filter(([, value]) => Number.isFinite(value));
+  return numbers.length ? JSON.stringify(Object.fromEntries(numbers)) : null;
+}

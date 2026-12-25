@@ -21,6 +21,7 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
       OAI_STANDALONE: "1"
       MIMALLOC_PURGE_DELAY: "0" # the bundler returns memory it is done with at once
+      LLM_REASONING_EFFORT: medium # built in, so it wins over the server's own setting
       NEXT_PUBLIC_EMBED_ORIGINS: ${{ vars.EMBED_ORIGINS }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

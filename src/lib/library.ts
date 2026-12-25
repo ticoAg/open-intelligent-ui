@@ -3,6 +3,7 @@ import { actions } from "./actions";
 import "./components/theme.css";
 import "./components/components.css";
 import "./components/live.css";
+import "./components/pressable.css";
 import "./components/map/map.css";
 import { liveComponents } from "./components/live";
 import { MapMarker, MapView } from "./components/map/map";

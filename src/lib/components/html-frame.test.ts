@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextWrite } from "./html-frame";
+import { nextWrite, pageNumbers } from "./html-frame";
 
 describe("nextWrite", () => {
   const start = { text: "", done: false };
@@ -13,5 +13,12 @@ describe("nextWrite", () => {
   it("starts over when the text changed instead of growing", () => {
     expect(nextWrite({ text: "<p>a", done: false }, { text: "<p>b", done: false })).toBe("restart");
     expect(nextWrite({ text: "<p>a", done: true }, { text: "<p>ab", done: true })).toBe("restart");
+  });
+});
+
+describe("pageNumbers", () => {
+  it("keeps the finite numbers, and is null without any", () => {
+    expect(pageNumbers({ level: 3, name: "a", rate: null, far: Infinity })).toBe('{"level":3}');
+    for (const data of [undefined, null, {}, [1], "a", { name: "a" }]) expect(pageNumbers(data)).toBeNull();
   });
 });

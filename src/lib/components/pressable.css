@@ -1,0 +1,25 @@
+/* Pressables side by side that hold one line, a text or an icon, are chips: filled when they are
+   selected, as RadioGroup's pills are. The library's corner check needs room beside the text. */
+:is(.openui-intelligent-row, .openui-intelligent-grid) > .openui-intelligent-pressable[aria-pressed]:is(:has(> :is(.openui-intelligent-text, .openui-intelligent-title, .openui-intelligent-caption, .openui-intelligent-label, .openui-intelligent-icon):only-child), [style*="border-radius: 999px"]:has(> .openui-intelligent-row:only-child)) {
+  --chip-ink: var(--openui-intelligent-ink, var(--openui-text-neutral-primary, #0d0d0d));
+  --chip-on-ink: var(--openui-intelligent-on-ink, var(--openui-foreground, #fff));
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px !important;
+  transition: background-color .15s ease-out, transform .12s ease-out;
+
+  &:has(> .openui-intelligent-icon) { padding: 8px !important; }
+  &:not([style*="background:"]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip-ink) 10%, transparent); }
+
+  &[aria-pressed="true"] {
+    box-shadow: none;
+    &::before { content: none; }
+    &:is(:not([style*="background:"]), [style*="background: var(--openui-intelligent-surface"]) {
+      background: var(--chip-ink) !important;
+      & :is(.openui-intelligent-text, .openui-intelligent-title, .openui-intelligent-caption, .openui-intelligent-label, .openui-intelligent-icon) { color: var(--chip-on-ink) !important; }
+    }
+    /* A colour of its own stays, with a ring around it. */
+    &[style*="background:"]:not([style*="background: var(--openui-intelligent-surface"]) { box-shadow: 0 0 0 2px var(--openui-foreground, #fff), 0 0 0 4px var(--_openui-intelligent-theme-ink, var(--chip-ink)); }
+  }
+}
+@media (prefers-reduced-motion: reduce) { .openui-intelligent-pressable[aria-pressed] { transition: none !important; } }

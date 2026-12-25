@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
   basePath: BASE_PATH || undefined,
   allowedDevOrigins: ["127.0.0.1"],
   devIndicators: false,
+  // The deployment's workflow sets the effort, and the build writes it into the server.
+  ...(isDeployment && process.env.LLM_REASONING_EFFORT ? { env: { LLM_REASONING_EFFORT: process.env.LLM_REASONING_EFFORT } } : {}),
   ...(isDeployment ? { typescript: { ignoreBuildErrors: true }, experimental: { cpus: 1, turbopackFileSystemCacheForBuild: false } } : {}),
   turbopack: {
     resolveAlias: {
