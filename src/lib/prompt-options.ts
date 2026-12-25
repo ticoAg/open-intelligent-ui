@@ -34,7 +34,7 @@ orders = Query("get_orders", {days: 90}, {rows: []})
 rows = $region == "All" ? orders.rows : @Filter(orders.rows, "region", "==", $region)
 head = Row([Title("Sales, last 90 days", "lg"), Spacer(), SegmentedControl($region, ["All", "North", "South", "East", "West"])], 3, null, null, true)
 kpis = Grid([Card([Caption("Revenue"), Title(@Format(@Sum(rows.amount), "compact", 1, "USD"), "xl")]), Card([Caption("Orders"), Title(@Format(@Count(rows)), "xl")])], 2, 160, 3)
-weekly = Card([Title("Revenue by week", "sm"), Chart("line", @Bucket(rows, "date", "week", "amount"), "key", ["value"])])
+weekly = Card([Title("Revenue by week", "sm"), Chart("line", @Each(@Bucket(rows, "date", "week", "amount"), "w", {week: @FormatDate(w.key, "short"), Revenue: w.value}), "week", ["Revenue"])])
 byRegion = Card([Title("By region", "sm"), Chart("donut", @GroupBy(orders.rows, "region", "amount"), "key", ["value"])])
 top = Table(["Product", "Revenue"], @Each(@Top(@GroupBy(rows, "product", "amount"), "value", 5), "p", [p.key, @Format(p.value, "currency")]))`;
 

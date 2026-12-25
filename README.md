@@ -53,7 +53,7 @@ Open http://localhost:3000 and try: `I'm in San Francisco for a day, plan a sigh
 | `LLM_BASE_URL` | No | Use any OpenAI-compatible Chat Completions API directly instead of Cloud, e.g. `https://openrouter.ai/api/v1`; see [Use any OpenAI-compatible API](#use-any-openai-compatible-api). |
 | `LLM_API_KEY` | With `LLM_BASE_URL` | That API's key. |
 | `LLM_MODEL` | With `LLM_BASE_URL` | The model id it serves, e.g. `openai/gpt-6.1-sol` on OpenRouter. |
-| `LLM_REASONING_EFFORT` | No | Reasoning effort for both paths. Defaults to `low` (about five times faster to the first line of UI on gpt-6.1-sol, same quality); `default` sends none. |
+| `LLM_REASONING_EFFORT` | No | Reasoning effort for both paths. Defaults to `low` (about five times faster to the first line of UI on gpt-6.1-sol, same quality); `default` sends none. The production deployment sets `medium` in its workflow. |
 | `ANYSEARCH_API_KEY` | No | Lets the main chat search the web, with `LLM_BASE_URL` or Ollama; see [Web search](#web-search). |
 | `WEB_SEARCH` | No | `anysearch` turns web search on without a key (20 calls a day). |
 | `MODEL_PROVIDER` | No | Set to `ollama` to run a local model instead of Gateway; see [Run with a local model](#run-with-a-local-model-ollama). |
