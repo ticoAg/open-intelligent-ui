@@ -66,6 +66,22 @@ describe("answer preview", () => {
     }
   });
 
+  it("shows a component that draws while it streams from its start, in the place it will have", () => {
+    const source = 'a = Text("A")\nm = Mermaid("flowchart TD\\n  A --> B")\nb = Text("B")\nroot = Col([a, m, b])';
+    for (const size of [1, 4, 1000]) {
+      expect(roots(stream(source, size))).toEqual(["root = Col([a, m]) // preview", "root = Col([a, m, b]) // preview", "root = Col([a, m, b])"]);
+      expect(withoutPreviews(stream(source, size))).toBe(source);
+    }
+    const partial = parser.parse(stream('h = HtmlView("<p>Hel', 1)).root!;
+    expect(JSON.stringify(partial)).toContain("<p>Hel");
+  });
+
+  it("leaves a root that is a live component, or only a name, alone", () => {
+    for (const source of ['root = Markdown("Hi")', 'main = Col([])\nroot = main']) {
+      for (const size of [1, 1000]) expect(roots(stream(source, size)).at(-1)).toBe(source.split("\n").at(-1));
+    }
+  });
+
   it("keeps the preview when the answer ends without a root", () => {
     const out = stream('a = Text("A")\nb = Text("B")', 3);
     expect(roots(out).at(-1)).toBe("root = Col([a, b]) // preview");

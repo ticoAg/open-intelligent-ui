@@ -10,7 +10,9 @@ const PREVIEW_LINE = /^root = \w+\(\[[\w, ]*\]\) \/\/ preview\n?/gm;
 const NAME = String.raw`\$?[A-Za-z_]\w*`;
 const STATEMENT = new RegExp(String.raw`^\s*(${NAME})\s*=[^=]`);
 const NOT_CODE = /^\s*(?:```|\/\/|#)/; // a code fence or a comment
-const UNDECIDED = new RegExp(String.raw`^\s*(?:\$|/|\x60{1,2}|${NAME}\s*=?)?$`);
+const UNDECIDED = new RegExp(String.raw`^\s*(?:\$|/|\x60{1,2}|${NAME}\s*(?:=\s*\w*)?)?$`);
+// Long texts that draw themselves while they arrive: shown from their first character on.
+const LIVE = new RegExp(String.raw`^\s*(${NAME})\s*=\s*(?:Markdown|Mermaid|HtmlView)\(`);
 
 type Definition = { component: boolean; uses: Set<string>; reads: Set<string> };
 export type PreviewLibrary = { root?: string; components: Record<string, unknown> };
@@ -68,7 +70,7 @@ export function createPreview({ root = "Col", components }: PreviewLibrary) {
     }
     held += piece;
     const start = STATEMENT.exec(held);
-    if (!start && UNDECIDED.test(held)) return "";
+    if (UNDECIDED.test(held)) return "";
     const text = held;
     held = "";
     if (start) {
@@ -76,6 +78,8 @@ export function createPreview({ root = "Col", components }: PreviewLibrary) {
       statement = text;
       done = start[1] === "root";
       atLineStart = endsLine && !autoClose(text.trim()).wasIncomplete;
+      const live = LIVE.exec(text)?.[1];
+      if (live && !done) definitions.set(live, { component: true, uses: new Set(), reads: new Set() });
       const line = rootLine();
       return line ? `${line}\n${text}` : text;
     }
@@ -97,7 +101,7 @@ export function createPreview({ root = "Col", components }: PreviewLibrary) {
     },
     /** What is still held back, plus a last preview root if the model wrote none. */
     end(): string {
-      if (done) return "";
+      if (done || STATEMENT.exec(held)?.[1] === "root") return held;
       done = true;
       if (!statement || autoClose(statement.trim()).wasIncomplete) return held;
       define(statement);

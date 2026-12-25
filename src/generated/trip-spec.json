@@ -207,7 +207,7 @@
     },
     "HtmlView": {
       "signature": "HtmlView(html: string, height?: number, title?: string)",
-      "description": "Sandboxed HTML page with inline JS, for games and canvas. No network except script CDNs. Fits its content unless height is set."
+      "description": "Sandboxed HTML page with inline JS, for games and canvas. Shown while it is written: put a short <style> first, then the elements, then the <script>. No network except script CDNs. Fits its content unless height is set."
     },
     "SearchImage": {
       "signature": "SearchImage(query: string, aspectRatio?: number, radius?: Radius, fit?: \"cover\" | \"contain\")",
@@ -220,6 +220,10 @@
     "MapMarker": {
       "signature": "MapMarker(label: string, lat: number, lng: number, category?: string, icon?: string)",
       "description": "A place on a Map; icon is one emoji, else the pin shows its number."
+    },
+    "Mermaid": {
+      "signature": "Mermaid(code: string, title?: string)",
+      "description": "Diagram from Mermaid source, for flows, sequences, states, classes, data models, schedules, timelines and mind maps. One statement per line, separated by \\n. Quote labels with punctuation: A[\"Pay (card)\"]. title is read to screen readers, not shown."
     }
   },
   "componentGroups": [
@@ -731,6 +735,9 @@
       },
       "MapMarker": {
         "$ref": "#/$defs/MapMarker"
+      },
+      "Mermaid": {
+        "$ref": "#/$defs/Mermaid"
       }
     },
     "required": [
@@ -788,7 +795,8 @@
       "HtmlView",
       "SearchImage",
       "Map",
-      "MapMarker"
+      "MapMarker",
+      "Mermaid"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -2621,7 +2629,7 @@
           "html"
         ],
         "additionalProperties": false,
-        "description": "Sandboxed HTML page with inline JS, for games and canvas. No network except script CDNs. Fits its content unless height is set."
+        "description": "Sandboxed HTML page with inline JS, for games and canvas. Shown while it is written: put a short <style> first, then the elements, then the <script>. No network except script CDNs. Fits its content unless height is set."
       },
       "SearchImage": {
         "type": "object",
@@ -2714,6 +2722,22 @@
         ],
         "additionalProperties": false,
         "description": "A place on a Map; icon is one emoji, else the pin shows its number."
+      },
+      "Mermaid": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false,
+        "description": "Diagram from Mermaid source, for flows, sequences, states, classes, data models, schedules, timelines and mind maps. One statement per line, separated by \\n. Quote labels with punctuation: A[\"Pay (card)\"]. title is read to screen readers, not shown."
       }
     },
     "functions": {

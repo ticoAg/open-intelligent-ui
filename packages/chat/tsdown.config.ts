@@ -36,7 +36,7 @@ export default defineConfig({
   checks: { moduleLevelDirective: false },
   plugins: [noCss],
   onSuccess() {
-    writeFileSync(at("dist/styles.css"), `@import "@openuidev/react-ui/styles/index.css";\n\n${read("components/theme.css")}\n${read("chat.css")}`);
+    writeFileSync(at("dist/styles.css"), `@import "@openuidev/react-ui/styles/index.css";\n\n${read("components/theme.css")}\n${read("components/live.css")}\n${read("chat.css")}`);
     writeFileSync(at("dist/media.css"), `@import "maplibre-gl/dist/maplibre-gl.css";\n\n${read("components/components.css")}\n${read("components/map/map.css")}`);
     copyFileSync(at("../../public/loader.js"), at("dist/loader.js"));
     copyFileSync(at("../../LICENSE"), at("LICENSE"));
